@@ -151,6 +151,115 @@ class InterfaceStatsSnapshotTest {
     }
 
     @Test
+    fun `targeted RNS rates preserve measured zero and observation metadata`() {
+        val json =
+            """
+            {
+              "observed_at_ms": 1234,
+              "source_scope": "shared_client",
+              "matches": [{
+                "className": "TCPInterface",
+                "rawName": "owner",
+                "hash": "owner-hash",
+                "stats": {
+                  "online": true,
+                  "rxb": 4294967296,
+                  "txb": 8589934592,
+                  "rxs": 8000.0,
+                  "txs": 0.0,
+                  "rx_rate_available": true,
+                  "tx_rate_available": false
+                }
+              }]
+            }
+            """.trimIndent()
+
+        val expected =
+            mapOf(
+                "online" to true,
+                "rxb" to 4_294_967_296L,
+                "txb" to 8_589_934_592L,
+                "rxs" to 8000.0,
+                "txs" to 0.0,
+                "rx_rate_available" to true,
+                "tx_rate_available" to false,
+                "observed_at_ms" to 1234L,
+                "source_scope" to "shared_client",
+                "hash" to "owner-hash",
+            )
+        val actual = targetedInterfaceStatsFromJson("owner", json)!!
+        assertEquals(expected.keys, actual.keys)
+        expected.forEach { (key, value) -> assertEquals(key, value, actual[key]) }
+    }
+
+    @Test
+    fun `bulk RNS snapshot keeps parent identity and large counters`() {
+        val json =
+            """
+            {
+              "observed_at_ms": 1234,
+              "source_scope": "embedded",
+              "interfaces": [
+                {
+                  "hash": "parent-hash",
+                  "name": "parent",
+                  "short_name": "parent",
+                  "type": "TCPInterface",
+                  "interface_class": "TCPInterface",
+                  "online": true,
+                  "rx_bytes": 4294967296,
+                  "tx_bytes": 8589934592,
+                  "rxs": 8000.0,
+                  "txs": 0.0,
+                  "rx_rate_available": true,
+                  "tx_rate_available": true,
+                  "parent_name": ""
+                },
+                {
+                  "hash": "child-hash",
+                  "name": "child",
+                  "short_name": "child",
+                  "type": "BLEPeerInterface",
+                  "online": true,
+                  "rx_bytes": 30,
+                  "tx_bytes": 40,
+                  "rx_rate_available": false,
+                  "tx_rate_available": false,
+                  "parent_hash": "parent-hash",
+                  "parent_name": "parent"
+                }
+              ]
+            }
+            """.trimIndent()
+
+        val rows = interfaceStatsSnapshotFromJson(json)
+        val parent = interfaceStatsFromSnapshot(rows, "parent")!!
+        val child = interfaceStatsFromSnapshot(rows, "child")!!
+
+        assertEquals(2, rows.size)
+        assertEquals("TCPInterface", rows[0]["interface_class"])
+        assertEquals(4_294_967_296L, parent["rxb"])
+        assertEquals(8_589_934_592L, parent["txb"])
+        assertEquals(8000.0, parent["rxs"])
+        assertEquals(false, child["rx_rate_available"])
+        assertEquals("parent-hash", child["parent_hash"])
+        assertEquals("parent", rows[1]["parent_name"])
+        assertEquals(1234L, child["observed_at_ms"])
+    }
+
+    @Test
+    fun `snapshot metadata carries owner transport state and diagnostic fields`() {
+        val snapshot =
+            parseInterfaceStatsSnapshot(
+                """{"transport_enabled":true,"interfaces":[{"name":"rnode","type":"ColumbaRNodeInterface","is_rnode":true,"rate_source":"rns_direct"}]}""",
+            )!!
+
+        assertEquals(true, snapshot.transportEnabled)
+        assertEquals(true, snapshot.interfaces.single()["is_rnode"])
+        assertEquals("rns_direct", snapshot.interfaces.single()["rate_source"])
+    }
+
+    @Test
     fun `malformed JSON and null inputs resolve as absent`() {
         assertNull(targetedInterfaceStatsFromJson("mac", null))
         assertNull(targetedInterfaceStatsFromJson("mac", "not json"))

@@ -73,6 +73,30 @@ class SettingsRepositoryTest {
         kotlinx.coroutines.runBlocking { clearSavedNomadNetSites() }
     }
 
+    @Test
+    fun automaticRelayHistory_isolatesIdentitiesAndReplacesOnlyTheMatchingRelay() = runTest {
+        val denied = AutomaticRelayHealth("local", "relay", 1L, null, 1, "access_denied", Long.MAX_VALUE)
+        val other = denied.copy(identity = "other")
+        repository.saveAutomaticRelayHealth(denied)
+        repository.saveAutomaticRelayHealth(other)
+        val success = denied.copy(attempted = 2L, succeeded = 2L, failures = 0, reason = "complete", retryAt = 0L)
+        repository.saveAutomaticRelayHealth(success)
+        assertEquals(mapOf("relay" to success), repository.automaticRelayHistory("local"))
+        assertEquals(mapOf("relay" to other), repository.automaticRelayHistory("other"))
+    }
+
+    @Test
+    fun automaticRelayDeletion_survivesReopeningAndIsScopedToIdentityAndRow() = runTest {
+        repository.setPreferredRelayDeleted("a", "relay", 7L)
+        val reopened = SettingsRepository(context, mockCustomThemeRepository)
+        assertEquals(setOf("7:relay"), reopened.deletedPreferredRelays("a"))
+        assertEquals(emptySet<String>(), reopened.deletedPreferredRelays("b"))
+        reopened.setPreferredRelayDeleted("a", "relay", 8L)
+        assertEquals(setOf("8:relay"), repository.deletedPreferredRelays("a"))
+        reopened.setPreferredRelayDeleted("a", "relay", null)
+        assertEquals(emptySet<String>(), repository.deletedPreferredRelays("a"))
+    }
+
     @After
     fun tearDown() {
         Dispatchers.resetMain()

@@ -6,6 +6,25 @@ import tech.torlando.rns.stats.data.SpeedSample
 
 class TrafficSpeedChartTest {
     @Test
+    fun `direct rate samples are not interpolated with previous values`() {
+        val previous =
+            listOf(
+                SpeedSample(timestamp = 1L, rxBytesPerSec = 10f, txBytesPerSec = 20f),
+            )
+        val direct =
+            SpeedSample(
+                timestamp = 2L,
+                rxBytesPerSec = 1_000f,
+                txBytesPerSec = 0f,
+                isDirectRate = true,
+            )
+
+        val display = interpolateSpeedSamples(previous, listOf(direct), 0.5f)
+
+        assertEquals(listOf(direct), display)
+    }
+
+    @Test
     fun `rolling window animation aligns retained samples by timestamp`() {
         val previous =
             listOf(

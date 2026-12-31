@@ -3,16 +3,22 @@ package network.columba.app.viewmodel
 import android.content.Context
 import android.net.Uri
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.paging.PagingData
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import network.columba.app.audio.VoiceMessageFormat
 import network.columba.app.audio.VoiceMessageRecordingState
 import network.columba.app.data.db.entity.PeerActivityEntity
 import network.columba.app.domain.model.LinkState
 import network.columba.app.rns.api.model.TransferProgressUpdate
 import network.columba.app.service.SyncProgress
+import network.columba.app.service.SyncResult
 import network.columba.app.ui.model.CodecProfile
 import network.columba.app.ui.model.DecodedImageResult
 import network.columba.app.ui.model.ImageCompressionPreset
 import network.columba.app.ui.model.LocationSharingState
+import network.columba.app.ui.model.MessageUi
 import network.columba.app.ui.model.ReplyPreviewUi
 import network.columba.app.ui.model.SharingDuration
 import network.columba.app.ui.model.ThreadComposerPrefill
@@ -75,6 +81,25 @@ data class MessagingScreenState(
     val pendingSharedImages: List<Uri> = emptyList(),
 ) 
 
+
+/**
+ * The event flows [network.columba.app.ui.screens.MessagingScreen] collects.
+ *
+ * One object rather than eight parameters: the screen's compiled method needed
+ * more than 256 registers, where R8 miscompiled it and ART refused to load the
+ * class. Add new flows here, not to the screen's signature. Call sites should
+ * `remember` the instance so the screen can still skip recomposition.
+ */
+class MessagingScreenFlows(
+    val messages: Flow<PagingData<MessageUi>> = flowOf(PagingData.empty()),
+    val manualSyncResult: Flow<SyncResult> = emptyFlow(),
+    val contactToggleResult: Flow<ContactToggleResult> = emptyFlow(),
+    val composerSendResult: Flow<ComposerSendResult> = emptyFlow(),
+    val fileAttachmentError: Flow<UiMessage> = emptyFlow(),
+    val sharedImageError: Flow<UiMessage> = emptyFlow(),
+    val locationSharingMessage: Flow<UiMessage> = emptyFlow(),
+    val threadComposerPrefill: Flow<ThreadComposerPrefill> = emptyFlow(),
+)
 
 /**
  * Action callbacks for [network.columba.app.ui.screens.MessagingScreen]; the

@@ -104,9 +104,7 @@ fun Modifier.simpleVerticalScrollbar(
         if (alpha > 0f && animatedThumbProportion < 1f) {
             val viewportHeight = size.height
 
-            val thumbHeight =
-                (animatedThumbProportion * viewportHeight)
-                    .coerceIn(minThumbHeight.toPx(), viewportHeight * 0.9f)
+            val thumbHeight = scrollbarThumbHeight(animatedThumbProportion, viewportHeight, minThumbHeight.toPx())
 
             val scrollbarY =
                 if (reverseLayout) {
@@ -127,4 +125,14 @@ fun Modifier.simpleVerticalScrollbar(
             )
         }
     }
+}
+
+internal fun scrollbarThumbHeight(
+    proportion: Float,
+    viewportHeight: Float,
+    minThumbHeight: Float,
+): Float {
+    val maxHeight = viewportHeight * 0.9f
+    // A short viewport may leave less space than the preferred minimum (#1663).
+    return (proportion * viewportHeight).coerceIn(minThumbHeight.coerceAtMost(maxHeight), maxHeight)
 }

@@ -22,6 +22,7 @@ import network.columba.app.ui.screens.VoicePlaybackHandle
 import network.columba.app.viewmodel.InterfaceImportViewModel
 import network.columba.app.viewmodel.MapViewModel
 import network.columba.app.viewmodel.MessagingScreenActions
+import network.columba.app.viewmodel.MessagingScreenFlows
 import network.columba.app.viewmodel.MessagingScreenState
 import network.columba.app.viewmodel.MessagingViewModel
 import network.columba.app.viewmodel.SharedImageViewModel
@@ -92,6 +93,20 @@ internal fun MessagingBinding(
     val pendingSharedText by sharedTextViewModel.sharedText.collectAsStateWithLifecycle()
     val pendingSharedImages by sharedImageViewModel.sharedImages.collectAsStateWithLifecycle()
 
+    val flows =
+        remember(messagingViewModel) {
+            MessagingScreenFlows(
+                messages = messagingViewModel.messages,
+                manualSyncResult = messagingViewModel.manualSyncResult,
+                contactToggleResult = messagingViewModel.contactToggleResult,
+                composerSendResult = messagingViewModel.composerSendResult,
+                fileAttachmentError = messagingViewModel.fileAttachmentError,
+                sharedImageError = messagingViewModel.sharedImageError,
+                locationSharingMessage = messagingViewModel.locationSharingMessage,
+                threadComposerPrefill = messagingViewModel.threadComposerPrefill,
+            )
+        }
+
     MessagingScreen(
         destinationHash = destinationHash,
         peerName = peerName,
@@ -143,14 +158,7 @@ internal fun MessagingBinding(
                 pendingSharedText = pendingSharedText?.text,
                 pendingSharedImages = pendingSharedImages?.uris ?: emptyList(),
             ),
-        messages = messagingViewModel.messages,
-        manualSyncResult = messagingViewModel.manualSyncResult,
-        contactToggleResult = messagingViewModel.contactToggleResult,
-        composerSendResult = messagingViewModel.composerSendResult,
-        fileAttachmentError = messagingViewModel.fileAttachmentError,
-        sharedImageError = messagingViewModel.sharedImageError,
-        locationSharingMessage = messagingViewModel.locationSharingMessage,
-        threadComposerPrefill = messagingViewModel.threadComposerPrefill,
+        flows = flows,
         actions =
             MessagingScreenActions(
                 onConversationVisible = messagingViewModel::onConversationVisible,

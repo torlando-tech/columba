@@ -8,6 +8,7 @@ import network.columba.app.data.repository.AnnounceRepository
 import network.columba.app.data.repository.ContactRepository
 import network.columba.app.data.repository.PreferredPropagationNodeRepository
 import network.columba.app.viewmodel.UiMessage
+import network.columba.app.repository.AutomaticRelayHealth
 import network.columba.app.repository.SettingsRepository
 import network.columba.app.rns.api.model.NetworkRestriction
 import network.columba.app.rns.api.model.NetworkStatus
@@ -103,6 +104,43 @@ class PropagationNodeManagerTest {
     private val testDestHash2 = TestFactories.TEST_DEST_HASH_2
     private val testDestHash3 = TestFactories.TEST_DEST_HASH_3
 
+    private fun mockPreferredRelayWrites() {
+        val deleted = mutableMapOf<String, MutableSet<String>>()
+        coEvery { settingsRepository.deletedPreferredRelays(any()) } answers { deleted[firstArg<String>()].orEmpty() }
+        coEvery { settingsRepository.setPreferredRelayDeleted(any(), any(), any()) } answers {
+            val entries = deleted.getOrPut(firstArg()) { mutableSetOf() }
+            val hash = secondArg<String>()
+            entries.removeAll { it.endsWith(":$hash") }
+            thirdArg<Long?>()?.let { entries.add("$it:$hash") }
+            Unit
+        }
+        coEvery { contactRepository.commitPreferredRelay("local", any(), any(), any(), any()) } answers {
+            if (myRelayFlow.value?.destinationHash != secondArg<String?>()) {
+                false
+            } else {
+                myRelayFlow.value = TestFactories.createContactEntity(destinationHash = thirdArg(), isMyRelay = true)
+                true
+            }
+        }
+    }
+
+    private fun mockAutomaticRelayWrites() {
+        mockPreferredRelayWrites()
+        coEvery { contactRepository.commitAutomaticRelay("local", any(), any(), any()) } answers {
+            val expected = secondArg<String?>()
+            if (myRelayFlow.value?.destinationHash != expected) {
+                false
+            } else {
+                myRelayFlow.value = TestFactories.createContactEntity(destinationHash = thirdArg(), isMyRelay = true)
+                true
+            }
+        }
+
+        coEvery { contactRepository.clearAutomaticRelay("local", any()) } answers {
+            if (myRelayFlow.value?.destinationHash == secondArg<String>()) myRelayFlow.value = null
+        }
+    }
+
     @Before
     fun setup() {
         Dispatchers.setMain(testDispatcher)
@@ -133,6 +171,11 @@ class PropagationNodeManagerTest {
         // Mock propagationStateFlow for sync completion observation
         every { rnsLxmf.propagationStateFlow } returns propagationStateFlow
         coEvery { rnsLxmf.getPropagationState() } returns Result.success(PropagationState.IDLE)
+
+        coEvery { contactRepository.activeIdentityHash() } returns "local"
+        coEvery { settingsRepository.automaticRelayHistory(any()) } returns emptyMap()
+        coEvery { settingsRepository.saveAutomaticRelayHealth(any()) } just Runs
+        coEvery { rnsLxmf.cancelMessageSync() } returns Result.success(Unit)
 
         // Default settings mocks
         coEvery { settingsRepository.getAutoSelectPropagationNode() } returns true
@@ -187,6 +230,8 @@ class PropagationNodeManagerTest {
             val destHash = firstArg<String>()
             myRelayFlow.value = TestFactories.createContactEntity(destinationHash = destHash, isMyRelay = true)
         }
+
+        mockAutomaticRelayWrites()
 
         // Mock clearMyRelay to update the myRelayFlow
         coEvery { contactRepository.clearMyRelay() } answers {
@@ -276,7 +321,7 @@ class PropagationNodeManagerTest {
 
                 // Then: Should auto-select the relay
                 val hashSlot = slot<String>()
-                coVerify { contactRepository.setAsMyRelay(capture(hashSlot), clearOther = true) }
+                coVerify { contactRepository.commitAutomaticRelay("local", any(), capture(hashSlot), any()) }
                 assertEquals(testDestHash, hashSlot.captured)
 
                 cancelAndConsumeRemainingEvents()
@@ -298,7 +343,7 @@ class PropagationNodeManagerTest {
 
             // Then: Should complete successfully but NOT set any relay
             assertTrue("start() should complete without exception", result.isSuccess)
-            coVerify(exactly = 0) { contactRepository.setAsMyRelay(any(), any()) }
+            coVerify(exactly = 0) { contactRepository.commitAutomaticRelay("local", any(), any(), any()) }
             manager.stop()
         }
 
@@ -321,8 +366,8 @@ class PropagationNodeManagerTest {
 
             // Then: The eligible existing relay is kept; no replacement or clear is written.
             assertEquals(testDestHash, myRelayFlow.value?.destinationHash)
-            coVerify(exactly = 0) { contactRepository.setAsMyRelay(any(), any()) }
-            coVerify(exactly = 0) { contactRepository.clearMyRelay() }
+            coVerify(exactly = 0) { contactRepository.commitAutomaticRelay("local", any(), any(), any()) }
+            coVerify(exactly = 0) { contactRepository.clearAutomaticRelay("local", any()) }
             manager.stop()
         }
 
@@ -350,10 +395,10 @@ class PropagationNodeManagerTest {
 
             // Then: The ineligible relay is replaced by the eligible candidate.
             val hashSlot = slot<String>()
-            coVerify(exactly = 1) { contactRepository.setAsMyRelay(capture(hashSlot), clearOther = true) }
+            coVerify(exactly = 1) { contactRepository.commitAutomaticRelay("local", any(), capture(hashSlot), any()) }
             assertEquals(testDestHash2, hashSlot.captured)
             assertEquals(testDestHash2, myRelayFlow.value?.destinationHash)
-            coVerify(exactly = 0) { contactRepository.clearMyRelay() }
+            coVerify(exactly = 0) { contactRepository.clearAutomaticRelay("local", any()) }
             manager.stop()
         }
 
@@ -384,8 +429,8 @@ class PropagationNodeManagerTest {
             runCurrent()
 
             // Then: No replacement is selected and the ineligible relay is cleared.
-            coVerify(exactly = 0) { contactRepository.setAsMyRelay(any(), any()) }
-            coVerify(exactly = 1) { contactRepository.clearMyRelay() }
+            coVerify(exactly = 0) { contactRepository.commitAutomaticRelay("local", any(), any(), any()) }
+            coVerify(exactly = 1) { contactRepository.clearAutomaticRelay("local", any()) }
             assertNull(myRelayFlow.value)
             manager.stop()
         }
@@ -426,8 +471,8 @@ class PropagationNodeManagerTest {
 
             // Stale reconciliation must neither replace nor clear the newer manual choice.
             assertEquals(testDestHash3, myRelayFlow.value?.destinationHash)
-            coVerify(exactly = 0) { contactRepository.setAsMyRelay(testDestHash2, clearOther = true) }
-            coVerify(exactly = 0) { contactRepository.clearMyRelay() }
+            coVerify(exactly = 0) { contactRepository.commitAutomaticRelay("local", any(), testDestHash2, any()) }
+            coVerify(exactly = 0) { contactRepository.clearAutomaticRelay("local", any()) }
             manager.stop()
         }
 
@@ -468,8 +513,8 @@ class PropagationNodeManagerTest {
 
             // Stale reconciliation must neither replace nor clear the newer manual choice.
             assertEquals(testDestHash3, myRelayFlow.value?.destinationHash)
-            coVerify(exactly = 0) { contactRepository.setAsMyRelay(testDestHash2, clearOther = true) }
-            coVerify(exactly = 0) { contactRepository.clearMyRelay() }
+            coVerify(exactly = 0) { contactRepository.commitAutomaticRelay("local", any(), testDestHash2, any()) }
+            coVerify(exactly = 0) { contactRepository.clearAutomaticRelay("local", any()) }
         }
 
     @Test
@@ -528,18 +573,11 @@ class PropagationNodeManagerTest {
                     isMyRelay = true,
                 )
 
-            // Wait for StateFlow to settle
-            manager.currentRelayState.test(timeout = 5.seconds) {
-                var state = awaitItem()
-                while (state is RelayLoadState.Loading) {
-                    state = awaitItem()
-                }
-                cancelAndConsumeRemainingEvents()
-            }
-
-            // Then: Should sync to Python layer
+            runCurrent()
             assertTrue("start() should complete successfully", result.isSuccess)
-            coVerify { rnsLxmf.setOutboundPropagationNode(any()) }
+            coVerify {
+                rnsLxmf.setOutboundPropagationNode(match { it != null && it.contentEquals(relayBytes(testDestHash)) })
+            }
 
             manager.stop()
         }
@@ -614,7 +652,7 @@ class PropagationNodeManagerTest {
 
             // Then: Should NOT auto-select relay (auto-select is disabled)
             assertTrue("start() should complete successfully", result.isSuccess)
-            coVerify(exactly = 0) { contactRepository.setAsMyRelay(any(), any()) }
+            coVerify(exactly = 0) { contactRepository.commitAutomaticRelay("local", any(), any(), any()) }
 
             manager.stop()
         }
@@ -646,7 +684,7 @@ class PropagationNodeManagerTest {
 
             // Then: Should select nearest relay (1 hop), not the far one
             val hashSlot = slot<String>()
-            coVerify { contactRepository.setAsMyRelay(capture(hashSlot), clearOther = true) }
+            coVerify { contactRepository.commitAutomaticRelay("local", any(), capture(hashSlot), any()) }
             assertEquals(testDestHash, hashSlot.captured)
         }
 
@@ -675,7 +713,7 @@ class PropagationNodeManagerTest {
 
             // Then: Should select remaining node (excluded node skipped)
             val hashSlot = slot<String>()
-            coVerify { contactRepository.setAsMyRelay(capture(hashSlot), clearOther = true) }
+            coVerify { contactRepository.commitAutomaticRelay("local", any(), capture(hashSlot), any()) }
             assertEquals(testDestHash2, hashSlot.captured)
         }
 
@@ -692,7 +730,7 @@ class PropagationNodeManagerTest {
 
             // Then: Should complete successfully but NOT set any relay (nothing available)
             assertTrue("enableAutoSelect() should complete without exception", result.isSuccess)
-            coVerify(exactly = 0) { contactRepository.setAsMyRelay(any(), any()) }
+            coVerify(exactly = 0) { contactRepository.commitAutomaticRelay("local", any(), any(), any()) }
         }
 
     @Test
@@ -713,11 +751,11 @@ class PropagationNodeManagerTest {
             manager.enableAutoSelect()
             advanceUntilIdle()
 
-            // Then: Should add contact before setting as relay
+            // The atomic operation receives the announce key for a missing contact.
             val hashSlot = slot<String>()
-            coVerify { contactRepository.addContactFromAnnounce(capture(hashSlot), node.publicKey) }
+            coVerify { contactRepository.commitAutomaticRelay("local", null, capture(hashSlot), node.publicKey) }
             assertEquals(testDestHash, hashSlot.captured)
-            coVerify { contactRepository.setAsMyRelay(testDestHash, clearOther = true) }
+            coVerify { contactRepository.commitAutomaticRelay("local", any(), testDestHash, any()) }
         }
 
     @Test
@@ -741,14 +779,14 @@ class PropagationNodeManagerTest {
             // Then: Should NOT add contact, but should set as relay
             coVerify(exactly = 0) { contactRepository.addContactFromAnnounce(any(), any()) }
             val hashSlot = slot<String>()
-            coVerify { contactRepository.setAsMyRelay(capture(hashSlot), clearOther = true) }
+            coVerify { contactRepository.commitAutomaticRelay("local", any(), capture(hashSlot), any()) }
             assertEquals(testDestHash, hashSlot.captured)
         }
 
     @Test
-    fun `selectBestRelay - aborts if addContactFromAnnounce fails`() =
+    fun `selectBestRelay - aborts if the transaction rejects stale ownership`() =
         runTest {
-            // Given: Propagation node exists, contact does not, but addContactFromAnnounce fails
+            // The database rejects a stale selection after the final manager check.
             val node =
                 TestFactories.createAnnounce(
                     destinationHash = testDestHash,
@@ -758,16 +796,14 @@ class PropagationNodeManagerTest {
             every { announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")) } returns
                 flowOf(listOf(node))
             coEvery { contactRepository.hasContact(testDestHash) } returns false
-            coEvery { contactRepository.addContactFromAnnounce(any(), any()) } returns
-                Result.failure(IllegalStateException("No active identity found"))
+            coEvery { contactRepository.commitAutomaticRelay(any(), any(), any(), any()) } returns false
 
             // When
             manager.enableAutoSelect()
             advanceUntilIdle()
 
-            // Then: No relay should be configured (contact creation failed)
-            assertNull("No relay should be set when contact creation fails", manager.currentRelay.value)
-            coVerify(exactly = 0) { contactRepository.setAsMyRelay(any(), any()) }
+            assertNull(myRelayFlow.value)
+            coVerify(exactly = 1) { contactRepository.commitAutomaticRelay("local", null, testDestHash, any()) }
         }
 
     // ========== selectBestRelay eligibility tests ==========
@@ -790,7 +826,7 @@ class PropagationNodeManagerTest {
             advanceUntilIdle()
 
             val hashSlot = slot<String>()
-            coVerify(exactly = 1) { contactRepository.setAsMyRelay(capture(hashSlot), clearOther = true) }
+            coVerify(exactly = 1) { contactRepository.commitAutomaticRelay("local", any(), capture(hashSlot), any()) }
             assertEquals(testDestHash2, hashSlot.captured)
         }
 
@@ -825,7 +861,7 @@ class PropagationNodeManagerTest {
                 manager.enableAutoSelect()
                 advanceUntilIdle()
 
-                coVerify(exactly = 0) { contactRepository.setAsMyRelay(any(), any()) }
+                coVerify(exactly = 0) { contactRepository.commitAutomaticRelay("local", any(), any(), any()) }
                 coVerify(exactly = 0) { contactRepository.addContactFromAnnounce(any(), any()) }
                 assertNull(myRelayFlow.value)
             }
@@ -846,7 +882,7 @@ class PropagationNodeManagerTest {
             manager.enableAutoSelect()
             advanceUntilIdle()
 
-            coVerify(exactly = 0) { contactRepository.setAsMyRelay(any(), any()) }
+            coVerify(exactly = 0) { contactRepository.commitAutomaticRelay("local", any(), any(), any()) }
             assertNull(myRelayFlow.value)
         }
 
@@ -1075,7 +1111,7 @@ class PropagationNodeManagerTest {
 
             // Then: Should set nearest as relay in database
             assertTrue("enableAutoSelect() should complete successfully", result.isSuccess)
-            coVerify { contactRepository.setAsMyRelay(testDestHash, clearOther = true) }
+            coVerify { contactRepository.commitAutomaticRelay("local", any(), testDestHash, any()) }
         }
 
     @Test
@@ -1090,7 +1126,7 @@ class PropagationNodeManagerTest {
 
             // Then: Should not set any relay (nothing to select from)
             assertTrue("enableAutoSelect() should complete successfully", result.isSuccess)
-            coVerify(exactly = 0) { contactRepository.setAsMyRelay(any(), any()) }
+            coVerify(exactly = 0) { contactRepository.commitAutomaticRelay("local", any(), any(), any()) }
         }
 
     @Test
@@ -1109,8 +1145,8 @@ class PropagationNodeManagerTest {
             advanceUntilIdle()
 
             assertEquals(testDestHash, myRelayFlow.value?.destinationHash)
-            coVerify(exactly = 0) { contactRepository.setAsMyRelay(any(), any()) }
-            coVerify(exactly = 0) { contactRepository.clearMyRelay() }
+            coVerify(exactly = 0) { contactRepository.commitAutomaticRelay("local", any(), any(), any()) }
+            coVerify(exactly = 0) { contactRepository.clearAutomaticRelay("local", any()) }
         }
 
     @Test
@@ -1132,10 +1168,10 @@ class PropagationNodeManagerTest {
             advanceUntilIdle()
 
             val hashSlot = slot<String>()
-            coVerify(exactly = 1) { contactRepository.setAsMyRelay(capture(hashSlot), clearOther = true) }
+            coVerify(exactly = 1) { contactRepository.commitAutomaticRelay("local", any(), capture(hashSlot), any()) }
             assertEquals(testDestHash2, hashSlot.captured)
             assertEquals(testDestHash2, myRelayFlow.value?.destinationHash)
-            coVerify(exactly = 0) { contactRepository.clearMyRelay() }
+            coVerify(exactly = 0) { contactRepository.clearAutomaticRelay("local", any()) }
         }
 
     @Test
@@ -1156,8 +1192,8 @@ class PropagationNodeManagerTest {
             manager.enableAutoSelect()
             advanceUntilIdle()
 
-            coVerify(exactly = 0) { contactRepository.setAsMyRelay(any(), any()) }
-            coVerify(exactly = 1) { contactRepository.clearMyRelay() }
+            coVerify(exactly = 0) { contactRepository.commitAutomaticRelay("local", any(), any(), any()) }
+            coVerify(exactly = 1) { contactRepository.clearAutomaticRelay("local", any()) }
             assertNull(myRelayFlow.value)
         }
 
@@ -1242,8 +1278,126 @@ class PropagationNodeManagerTest {
             // Then: Should enable auto-select and set new relay
             assertTrue("onRelayDeleted() should complete successfully", result.isSuccess)
             coVerify { settingsRepository.saveAutoSelectPropagationNode(true) }
-            coVerify { contactRepository.setAsMyRelay(testDestHash2, clearOther = true) }
+            coVerify { contactRepository.commitAutomaticRelay("local", any(), testDestHash2, any()) }
         }
+
+    @Test
+    fun `deletion reapplies unchanged preferred policy and skips deleted and incompatible nodes`() = runTest {
+        preferredListFlow.value = listOf(
+            preferredNode(testDestHash, "ANY"),
+            preferredNode(testDestHash2, "CELLULAR_ONLY"),
+            preferredNode(testDestHash3, "WIFI_ONLY"),
+        )
+        coEvery { preferredRepository.count() } returns 3
+        withRunningManager {
+            runCurrent()
+            assertEquals(testDestHash, myRelayFlow.value?.destinationHash)
+            myRelayFlow.value = null
+            manager.onRelayDeleted(autoSelectNew = true, excludeHash = testDestHash)
+            runCurrent()
+            assertEquals(testDestHash3, myRelayFlow.value?.destinationHash)
+            coVerify(exactly = 1) { contactRepository.commitPreferredRelay("local", null, testDestHash, any(), any()) }
+            coVerify { rnsLxmf.setOutboundPropagationNode(match { it != null && it.contentEquals(relayBytes(testDestHash3)) }) }
+        }
+    }
+
+    @Test
+    fun `set active now restores deleted preferred relay across transport change and restart`() = runTest {
+        preferredListFlow.value = listOf(preferredNode(testDestHash, "ANY"), preferredNode(testDestHash2, "ANY"))
+        coEvery { preferredRepository.count() } returns 2
+        withRunningManager {
+            runCurrent()
+            assertEquals(testDestHash, myRelayFlow.value?.destinationHash)
+            myRelayFlow.value = null
+            manager.onRelayDeleted(autoSelectNew = true, excludeHash = testDestHash)
+            assertEquals(testDestHash2, myRelayFlow.value?.destinationHash)
+            manager.setManualRelay(testDestHash)
+            transportFlow.value = CurrentTransport.CELLULAR
+            runCurrent()
+            assertEquals(testDestHash, myRelayFlow.value?.destinationHash)
+        }
+        withRunningManager {
+            runCurrent()
+            assertEquals(testDestHash, myRelayFlow.value?.destinationHash)
+        }
+    }
+
+    @Test
+    fun `manual hash selection clears only the selected marker and does not immediately rerun priority order`() = runTest {
+        preferredListFlow.value = listOf(preferredNode(testDestHash, "ANY"), preferredNode(testDestHash2, "ANY"))
+        coEvery { preferredRepository.count() } returns 2
+        coEvery { contactRepository.hasContact(testDestHash2) } returns true
+        settingsRepository.setPreferredRelayDeleted("local", testDestHash2, 0)
+        settingsRepository.setPreferredRelayDeleted("local", testDestHash3, 3)
+        settingsRepository.setPreferredRelayDeleted("other", testDestHash2, 0)
+        withRunningManager {
+            runCurrent()
+            manager.setManualRelayByHash(testDestHash2, null)
+            runCurrent()
+            assertEquals(testDestHash2, myRelayFlow.value?.destinationHash)
+            assertEquals(setOf("3:$testDestHash3"), settingsRepository.deletedPreferredRelays("local"))
+            assertEquals(setOf("0:$testDestHash2"), settingsRepository.deletedPreferredRelays("other"))
+        }
+    }
+
+    @Test
+    fun `deletion falls back to announces when only the deleted preferred node matches`() = runTest {
+        preferredListFlow.value = listOf(preferredNode(testDestHash, "ANY"), preferredNode(testDestHash2, "ANY"))
+        every { preferredRepository.isCurrentlyUnreachable(any(), any(), any()) } answers {
+            firstArg<PreferredPropagationNodeEntity>().destinationHash == testDestHash2
+        }
+        automaticRetrieval(testDestHash, testDestHash2, testDestHash3)
+        manager.onRelayDeleted(autoSelectNew = true, excludeHash = testDestHash)
+        assertEquals(testDestHash3, myRelayFlow.value?.destinationHash)
+    }
+
+    @Test
+    fun `automatic replacement still recovers on the next scheduled retrieval after deletion`() = runTest {
+        val history = automaticRetrieval(testDestHash, testDestHash2, testDestHash3)
+        preferredListFlow.value = listOf(preferredNode(testDestHash, "ANY"))
+        coEvery { preferredRepository.count() } returns 1
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returnsMany
+            listOf(Result.success(noPath), Result.success(completed))
+        withRunningManager {
+            runCurrent()
+            assertEquals(testDestHash, myRelayFlow.value?.destinationHash)
+            myRelayFlow.value = null
+            manager.onRelayDeleted(autoSelectNew = true, excludeHash = testDestHash)
+            assertEquals(testDestHash2, myRelayFlow.value?.destinationHash)
+            advanceTimeBy(5_001)
+            assertEquals(testDestHash3, myRelayFlow.value?.destinationHash)
+            assertEquals("no_path", history.getValue(testDestHash2).reason)
+            assertEquals("complete", history.getValue(testDestHash3).reason)
+            transportFlow.value = CurrentTransport.CELLULAR
+            runCurrent()
+            assertEquals(testDestHash3, myRelayFlow.value?.destinationHash)
+            preferredListFlow.value = listOf(preferredNode(testDestHash, "ANY").copy(id = 2))
+            runCurrent()
+            assertEquals(testDestHash, myRelayFlow.value?.destinationHash)
+        }
+    }
+
+    @Test
+    fun `identity switch during preferred contact read cannot redirect deletion replacement`() = runTest {
+        preferredListFlow.value = listOf(preferredNode(testDestHash2, "ANY"))
+        coEvery { announceRepository.getAnnounce(testDestHash2) } coAnswers {
+            coEvery { contactRepository.activeIdentityHash() } returns "other"
+            myRelayFlow.value = TestFactories.createContactEntity(destinationHash = testDestHash3, isMyRelay = true)
+            TestFactories.createAnnounce(destinationHash = testDestHash2)
+        }
+        manager.onRelayDeleted(autoSelectNew = true, excludeHash = testDestHash)
+        assertEquals(testDestHash3, myRelayFlow.value?.destinationHash)
+        coVerify(exactly = 0) { contactRepository.addContactFromAnnounce(any(), any()) }
+        coVerify(exactly = 0) { contactRepository.setAsMyRelay(any(), any()) }
+    }
+
+    @Test
+    fun `remove only leaves relay unset even with matching preferred nodes`() = runTest {
+        preferredListFlow.value = listOf(preferredNode(testDestHash2, "ANY"))
+        manager.onRelayDeleted(autoSelectNew = false, excludeHash = testDestHash)
+        assertNull(myRelayFlow.value)
+        coVerify(exactly = 0) { contactRepository.commitPreferredRelay(any(), any(), any(), any(), any()) }
+    }
 
     @Test
     fun `onRelayDeleted - autoSelectNew true excludes deleted hash`() =
@@ -1273,8 +1427,8 @@ class PropagationNodeManagerTest {
 
             // Then: Should skip deleted node and select remaining
             assertTrue("onRelayDeleted() should complete successfully", result.isSuccess)
-            coVerify { contactRepository.setAsMyRelay(testDestHash2, clearOther = true) }
-            coVerify(exactly = 0) { contactRepository.setAsMyRelay(testDestHash, any()) }
+            coVerify { contactRepository.commitAutomaticRelay("local", any(), testDestHash2, any()) }
+            coVerify(exactly = 0) { contactRepository.commitAutomaticRelay("local", any(), testDestHash, any()) }
         }
 
     @Test
@@ -1297,7 +1451,7 @@ class PropagationNodeManagerTest {
             assertTrue("onRelayDeleted() should complete successfully", result.isSuccess)
             coVerify { settingsRepository.saveManualPropagationNode(null) }
             coVerify { settingsRepository.saveAutoSelectPropagationNode(false) }
-            coVerify(exactly = 0) { contactRepository.setAsMyRelay(any(), any()) }
+            coVerify(exactly = 0) { contactRepository.commitAutomaticRelay("local", any(), any(), any()) }
         }
 
     @Test
@@ -1312,7 +1466,7 @@ class PropagationNodeManagerTest {
 
             // Then: No relay to select, setAsMyRelay should not be called
             assertTrue("onRelayDeleted() should complete successfully", result.isSuccess)
-            coVerify(exactly = 0) { contactRepository.setAsMyRelay(any(), any()) }
+            coVerify(exactly = 0) { contactRepository.commitAutomaticRelay("local", any(), any(), any()) }
         }
 
     // NOTE: Complex database source of truth flow tests have been removed due to
@@ -1488,7 +1642,7 @@ class PropagationNodeManagerTest {
     fun `triggerSync - succeeds when relay loads within timeout`() =
         runTest(testDispatcher) {
             // Given: getMyRelayFlow that emits after a delay (simulates slow DB query)
-            val delayedRelayFlow = MutableSharedFlow<ContactEntity?>()
+            val delayedRelayFlow = MutableSharedFlow<ContactEntity?>(replay = 1)
             every { contactRepository.getMyRelayFlow() } returns delayedRelayFlow
 
             val slowManager =
@@ -1580,6 +1734,282 @@ class PropagationNodeManagerTest {
         }
 
     // ========== syncWithPropagationNode Tests ==========
+    private val completed = PropagationState(7, "complete", 1f, 0)
+    private val noPath = PropagationState(0xf0, "failed", 0f, 0)
+    private val inFlight = PropagationState(4, "request_sent", 0.1f, 0)
+
+    private inline fun withRunningManager(block: () -> Unit) {
+        manager.start()
+        try {
+            block()
+        } finally {
+            manager.stop()
+        }
+    }
+
+    private fun automaticRetrieval(vararg hashes: String): MutableMap<String, AutomaticRelayHealth> {
+        every { settingsRepository.autoRetrieveEnabledFlow } returns flowOf(true)
+        every { settingsRepository.retrievalIntervalSecondsFlow } returns flowOf(3600)
+        coEvery { settingsRepository.getAutoRetrieveEnabled() } returns true
+        val history = mutableMapOf<String, AutomaticRelayHealth>()
+        coEvery { settingsRepository.automaticRelayHistory("local") } answers { history.toMap() }
+        coEvery { settingsRepository.saveAutomaticRelayHealth(any()) } answers {
+            val entry = firstArg<AutomaticRelayHealth>()
+            history[entry.relay] = entry
+        }
+        val nodes = hashes.mapIndexed { index, hash -> TestFactories.createAnnounce(destinationHash = hash, hops = index + 1) }
+        every { announceRepository.getAnnouncesByTypes(any()) } returns MutableStateFlow(nodes)
+        return history
+    }
+
+    private fun denyNearestRelay() {
+        val history = automaticRetrieval(testDestHash, testDestHash2)
+        val denied = PropagationState(0xf4, "failed", 0f, 0)
+        history[testDestHash] = AutomaticRelayHealth.result("local", testDestHash, clock.millis(), null, denied)
+    }
+
+    @Test
+    fun `deleting a relay skips the denied nearest candidate`() = runTest {
+        denyNearestRelay()
+        manager.onRelayDeleted(autoSelectNew = true, excludeHash = testDestHash3)
+        assertEquals(testDestHash2, myRelayFlow.value?.destinationHash)
+    }
+
+    @Test
+    fun `emptying the preferred list skips a previously denied relay`() = runTest {
+        denyNearestRelay()
+        preferredListFlow.value = listOf(preferredNode(testDestHash3, "ANY"))
+        coEvery { preferredRepository.count() } returns 1
+        withRunningManager {
+            runCurrent()
+            assertEquals(testDestHash3, myRelayFlow.value?.destinationHash)
+            preferredListFlow.value = emptyList()
+            runCurrent()
+            assertEquals(testDestHash2, myRelayFlow.value?.destinationHash)
+        }
+    }
+
+    @Test
+    fun `transport fallback recovers without retrying an incompatible preferred node`() = runTest {
+        val history = automaticRetrieval(testDestHash, testDestHash2, testDestHash3)
+        preferredListFlow.value = listOf(preferredNode(testDestHash, "CELLULAR_ONLY"))
+        coEvery { preferredRepository.count() } returns 1
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returnsMany
+            listOf(Result.success(noPath), Result.success(completed))
+        withRunningManager {
+            runCurrent()
+            assertEquals(testDestHash2, myRelayFlow.value?.destinationHash)
+            advanceTimeBy(5_001)
+            assertEquals(testDestHash3, myRelayFlow.value?.destinationHash)
+            assertEquals(setOf(testDestHash2, testDestHash3), history.keys)
+            assertEquals("no_path", history.getValue(testDestHash2).reason)
+            assertEquals("complete", history.getValue(testDestHash3).reason)
+            transportFlow.value = CurrentTransport.CELLULAR
+            runCurrent()
+            assertEquals(testDestHash, myRelayFlow.value?.destinationHash)
+        }
+        coVerify(exactly = 0) { preferredRepository.recordFailure(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `preferred transport returning during a fallback trial wins over completion`() = runTest {
+        val history = automaticRetrieval(testDestHash, testDestHash2, testDestHash3)
+        preferredListFlow.value = listOf(preferredNode(testDestHash, "CELLULAR_ONLY"))
+        coEvery { preferredRepository.count() } returns 1
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returnsMany
+            listOf(Result.success(noPath), Result.success(inFlight))
+        coEvery { rnsLxmf.getPropagationState() } returns Result.success(completed)
+        withRunningManager {
+            advanceTimeBy(5_001)
+            coVerify(exactly = 2) { rnsLxmf.requestMessagesFromPropagationNode() }
+            transportFlow.value = CurrentTransport.CELLULAR
+            advanceTimeBy(501)
+            assertEquals(testDestHash, myRelayFlow.value?.destinationHash)
+            assertEquals(setOf(testDestHash2), history.keys)
+            coVerify(exactly = 0) { contactRepository.commitAutomaticRelay(any(), any(), testDestHash3, any()) }
+        }
+    }
+
+    @Test
+    fun `automatic selection verifies next node immediately after no path and accepts empty completion`() = runTest {
+        val history = automaticRetrieval(testDestHash, testDestHash2)
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returnsMany
+            listOf(Result.success(noPath), Result.success(completed))
+        withRunningManager {
+            advanceTimeBy(5_001)
+        }
+        assertEquals(testDestHash2, myRelayFlow.value?.destinationHash)
+        assertTrue(history.getValue(testDestHash).paused(clock.millis()))
+        assertEquals("no_path", history.getValue(testDestHash).reason)
+        assertEquals(manager.lastSyncTimestamp.value, history.getValue(testDestHash2).succeeded)
+        assertTrue(manager.lastSyncTimestamp.value != null)
+        coVerify(exactly = 2) { rnsLxmf.requestMessagesFromPropagationNode() }
+        coVerify(exactly = 0) { preferredRepository.recordFailure(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `fresh install wakes on late relay announcement without waiting one hour`() = runTest {
+        automaticRetrieval()
+        val nodes = MutableStateFlow(emptyList<network.columba.app.data.repository.Announce>())
+        every { announceRepository.getAnnouncesByTypes(any()) } returns nodes
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns Result.success(completed)
+        withRunningManager {
+            advanceTimeBy(10_000)
+            coVerify(exactly = 0) { rnsLxmf.requestMessagesFromPropagationNode() }
+            nodes.value = listOf(TestFactories.createAnnounce())
+            runCurrent()
+            assertEquals(testDestHash, myRelayFlow.value?.destinationHash)
+            nodes.value = nodes.value + TestFactories.createAnnounce(destinationHash = testDestHash2)
+            advanceTimeBy(60_000)
+        }
+        coVerify(exactly = 1) { rnsLxmf.requestMessagesFromPropagationNode() }
+    }
+
+    @Test
+    fun `idle and replayed completion never verify a relay and timeout cancels before replacement`() = runTest {
+        val history = automaticRetrieval(testDestHash, testDestHash2)
+        propagationStateFlow.emit(completed)
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returnsMany
+            listOf(Result.success(inFlight), Result.success(completed))
+        withRunningManager {
+            advanceTimeBy(6_000)
+            assertNull(manager.lastSyncTimestamp.value)
+            coVerify(exactly = 0) { settingsRepository.saveLastSyncTimestamp(any()) }
+            advanceTimeBy(3_000)
+        }
+        assertEquals("timeout", history.getValue(testDestHash).reason)
+        assertEquals(testDestHash2, myRelayFlow.value?.destinationHash)
+        coVerifyOrder {
+            rnsLxmf.requestMessagesFromPropagationNode()
+            rnsLxmf.cancelMessageSync()
+            rnsLxmf.requestMessagesFromPropagationNode()
+        }
+    }
+
+    @Test
+    fun `recovery checks at most three distinct relays in a cycle`() = runTest {
+        val history = automaticRetrieval(testDestHash, testDestHash2, testDestHash3, "dd".repeat(16))
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns Result.success(noPath)
+        manager.syncWithPropagationNode()
+        runCurrent()
+        assertEquals(setOf(testDestHash, testDestHash2, testDestHash3), history.keys)
+        coVerify(exactly = 0) { contactRepository.addContactFromAnnounce(any(), any()) }
+        coVerify(exactly = 3) { rnsLxmf.requestMessagesFromPropagationNode() }
+        assertNull(manager.lastSyncTimestamp.value)
+    }
+
+    @Test
+    fun `relay cooldown survives restart and unknown hops never win a tie`() = runTest {
+        val history = automaticRetrieval(testDestHash, testDestHash2)
+        history[testDestHash] = AutomaticRelayHealth.result("local", testDestHash, clock.millis(), null, noPath)
+        myRelayFlow.value = TestFactories.createContactEntity(destinationHash = testDestHash, isMyRelay = true)
+        every { announceRepository.getAnnouncesByTypes(any()) } returns flowOf(
+            listOf(
+                TestFactories.createAnnounce(destinationHash = testDestHash, hops = 1),
+                TestFactories.createAnnounce(destinationHash = testDestHash2, hops = 4),
+                TestFactories.createAnnounce(destinationHash = testDestHash3, hops = 0),
+            ),
+        )
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns Result.success(completed)
+        withRunningManager {
+            advanceTimeBy(6_000)
+        }
+        assertEquals(testDestHash2, myRelayFlow.value?.destinationHash)
+        coVerify(exactly = 1) { rnsLxmf.requestMessagesFromPropagationNode() }
+    }
+
+    @Test
+    fun `denied access is skipped on schedule but an explicit successful check clears it`() = runTest {
+        val history = automaticRetrieval(testDestHash)
+        myRelayFlow.value = TestFactories.createContactEntity(destinationHash = testDestHash, isMyRelay = true)
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returnsMany
+            listOf(Result.success(PropagationState(0xf4, "failed", 0f, 0)), Result.success(completed))
+        withRunningManager {
+            advanceTimeBy(5_001)
+            assertEquals("access_denied", history.getValue(testDestHash).reason)
+            manager.syncWithPropagationNode()
+            runCurrent()
+            coVerify(exactly = 1) { rnsLxmf.requestMessagesFromPropagationNode() }
+            manager.triggerSync()
+            runCurrent()
+            assertEquals(0, history.getValue(testDestHash).failures)
+        }
+    }
+
+    @Test
+    fun `cooldown wakes a stranded relay before the hourly interval`() = runTest {
+        val history = automaticRetrieval(testDestHash)
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returnsMany
+            listOf(Result.success(noPath), Result.success(completed))
+        withRunningManager {
+            advanceTimeBy(5_000 + AutomaticRelayHealth.COOLDOWN_MS)
+            coVerify(exactly = 1) { rnsLxmf.requestMessagesFromPropagationNode() }
+            advanceTimeBy(1)
+            assertEquals(0, history.getValue(testDestHash).failures)
+            coVerify(exactly = 2) { rnsLxmf.requestMessagesFromPropagationNode() }
+        }
+    }
+
+    @Test
+    fun `manual takeover during automatic trial preserves the new selection`() = runTest {
+        val history = automaticRetrieval(testDestHash)
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns Result.success(inFlight)
+        coEvery { rnsLxmf.getPropagationState() } returns Result.success(completed)
+        manager.syncWithPropagationNode()
+        runCurrent()
+        coEvery { settingsRepository.getAutoSelectPropagationNode() } returns false
+        myRelayFlow.value = TestFactories.createContactEntity(destinationHash = testDestHash2, isMyRelay = true)
+        advanceTimeBy(501)
+        assertTrue(history.isEmpty())
+        assertNull(manager.lastSyncTimestamp.value)
+        assertEquals(testDestHash2, myRelayFlow.value?.destinationHash)
+        coVerify { rnsLxmf.setOutboundPropagationNode(match { it != null && it.contentEquals(relayBytes(testDestHash2)) }) }
+    }
+
+    @Test
+    fun `identity change during trial discards completion without committing a relay`() = runTest {
+        val history = automaticRetrieval(testDestHash)
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns Result.success(inFlight)
+        coEvery { rnsLxmf.getPropagationState() } returns Result.success(completed)
+        manager.syncWithPropagationNode()
+        runCurrent()
+        coEvery { contactRepository.activeIdentityHash() } returns "other"
+        advanceTimeBy(501)
+        assertTrue(history.isEmpty())
+        assertNull(manager.lastSyncTimestamp.value)
+        assertNull(myRelayFlow.value)
+    }
+
+    @Test
+    fun `manual assignment cannot be displaced by a failed sync`() = runTest {
+        val history = automaticRetrieval(testDestHash, testDestHash2)
+        coEvery { settingsRepository.getAutoSelectPropagationNode() } returns false
+        myRelayFlow.value = TestFactories.createContactEntity(destinationHash = testDestHash, isMyRelay = true)
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns Result.success(noPath)
+        manager.syncWithPropagationNode()
+        runCurrent()
+        assertTrue(history.isEmpty())
+        assertEquals(testDestHash, myRelayFlow.value?.destinationHash)
+        coVerify(exactly = 1) { rnsLxmf.requestMessagesFromPropagationNode() }
+    }
+
+    @Test
+    fun `failed application and lost connectivity do not penalize a candidate`() = runTest {
+        val history = automaticRetrieval(testDestHash, testDestHash2)
+        coEvery { rnsLxmf.setOutboundPropagationNode(any()) } returns Result.failure(IllegalStateException("router not ready"))
+        manager.syncWithPropagationNode()
+        runCurrent()
+        coVerify(exactly = 0) { rnsLxmf.requestMessagesFromPropagationNode() }
+        coEvery { rnsLxmf.setOutboundPropagationNode(any()) } returns Result.success(Unit)
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } answers {
+            networkStatusFlow.value = NetworkStatus.SHUTDOWN
+            Result.success(noPath)
+        }
+        manager.syncWithPropagationNode()
+        runCurrent()
+        assertTrue(history.isEmpty())
+        coVerify(exactly = 1) { rnsLxmf.requestMessagesFromPropagationNode() }
+    }
 
     @Test
     fun `syncWithPropagationNode - skips when network not ready`() =
@@ -1708,14 +2138,15 @@ class PropagationNodeManagerTest {
             every { announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")) } returns
                 flowOf(listOf(node))
 
-            // When
-            val result = runCatching { manager.syncWithPropagationNode() }
-            advanceUntilIdle()
+            coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns
+                Result.success(PropagationState(7, "complete", 1f, 0))
+            manager.syncWithPropagationNode()
+            runCurrent()
 
-            // Then: Should try auto-select, but NOT call requestMessages (returns early after selecting)
-            assertTrue("syncWithPropagationNode() should complete successfully", result.isSuccess)
-            coVerify { contactRepository.setAsMyRelay(testDestHash, clearOther = true) }
-            coVerify(exactly = 0) { rnsLxmf.requestMessagesFromPropagationNode() }
+            // Check the newly applied relay in this cycle, even with the default hourly interval.
+            assertEquals(testDestHash, myRelayFlow.value?.destinationHash)
+            coVerify { contactRepository.commitAutomaticRelay("local", any(), testDestHash, any()) }
+            coVerify(exactly = 1) { rnsLxmf.requestMessagesFromPropagationNode() }
         }
 
     @Test
@@ -1738,7 +2169,7 @@ class PropagationNodeManagerTest {
 
             // Then: Should NOT auto-select or sync
             assertTrue("syncWithPropagationNode() should complete successfully", result.isSuccess)
-            coVerify(exactly = 0) { contactRepository.setAsMyRelay(any(), any()) }
+            coVerify(exactly = 0) { contactRepository.commitAutomaticRelay("local", any(), any(), any()) }
             coVerify(exactly = 0) { rnsLxmf.requestMessagesFromPropagationNode() }
         }
 
@@ -1827,7 +2258,8 @@ class PropagationNodeManagerTest {
                     progress = 1.0f,
                     messagesReceived = 0,
                 )
-            propagationStateFlow.emit(completeState)
+            coEvery { rnsLxmf.getPropagationState() } returns Result.success(completeState)
+            advanceTimeBy(500)
             testScheduler.runCurrent()
 
             // Then: Should save timestamp to settings repository
@@ -1997,7 +2429,8 @@ class PropagationNodeManagerTest {
                         progress = 1.0f,
                         messagesReceived = 3,
                     )
-                propagationStateFlow.emit(completeState)
+                coEvery { rnsLxmf.getPropagationState() } returns Result.success(completeState)
+                advanceTimeBy(500)
                 testScheduler.runCurrent()
 
                 // Then: Should emit Success with messages count
@@ -2309,7 +2742,8 @@ class PropagationNodeManagerTest {
                     progress = 1.0f,
                     messagesReceived = 0,
                 )
-            propagationStateFlow.emit(completeState)
+            coEvery { rnsLxmf.getPropagationState() } returns Result.success(completeState)
+            advanceTimeBy(500)
             testScheduler.runCurrent()
 
             // Then: Should save timestamp to settings repository
@@ -2993,7 +3427,8 @@ class PropagationNodeManagerTest {
                         progress = 1.0f,
                         messagesReceived = 5,
                     )
-                propagationStateFlow.emit(completeState)
+                coEvery { rnsLxmf.getPropagationState() } returns Result.success(completeState)
+                advanceTimeBy(500)
                 testScheduler.runCurrent()
 
                 // Then: syncProgress should be Complete
@@ -3055,7 +3490,8 @@ class PropagationNodeManagerTest {
                         progress = 1.0f,
                         messagesReceived = 0,
                     )
-                propagationStateFlow.emit(completeState)
+                coEvery { rnsLxmf.getPropagationState() } returns Result.success(completeState)
+                advanceTimeBy(500)
                 testScheduler.runCurrent()
 
                 // Then: syncProgress should go straight to Idle (not Complete)
@@ -3113,7 +3549,8 @@ class PropagationNodeManagerTest {
                     progress = 1.0f,
                     messagesReceived = 3,
                 )
-            propagationStateFlow.emit(completeState)
+            coEvery { rnsLxmf.getPropagationState() } returns Result.success(completeState)
+            advanceTimeBy(500)
             testScheduler.runCurrent()
 
             // Verify Complete state
@@ -3148,7 +3585,7 @@ class PropagationNodeManagerTest {
             drainReadyTasks()
 
             assertEquals(hash, myRelayFlow.value?.destinationHash)
-            coVerify { contactRepository.setAsMyRelay(hash, clearOther = true) }
+            coVerify { contactRepository.commitPreferredRelay("local", null, hash, any(), any()) }
             manager.stop()
         }
 
@@ -3313,7 +3750,7 @@ class PropagationNodeManagerTest {
 
             // The unreachable ANY node is skipped; the active relay is the next-in-order wifi node.
             assertEquals(wifiHash, myRelayFlow.value?.destinationHash)
-            coVerify(exactly = 0) { contactRepository.setAsMyRelay(anyHash, clearOther = true) }
+            coVerify(exactly = 0) { contactRepository.commitPreferredRelay("local", any(), anyHash, any(), any()) }
             manager.stop()
         }
 
@@ -3334,7 +3771,7 @@ class PropagationNodeManagerTest {
 
             // All preferred unreachable → legacy nearest is chosen, not the preferred node.
             assertEquals(announce.destinationHash, myRelayFlow.value?.destinationHash)
-            coVerify(exactly = 0) { contactRepository.setAsMyRelay(anyHash, clearOther = true) }
+            coVerify(exactly = 0) { contactRepository.commitPreferredRelay("local", any(), anyHash, any(), any()) }
             manager.stop()
         }
 
@@ -3360,7 +3797,7 @@ class PropagationNodeManagerTest {
             // The excluded preferred relay is not selected by the fallback either, and with it
             // the only candidate there is nothing to select — so no relay is set at all.
             assertNull(myRelayFlow.value)
-            coVerify(exactly = 0) { contactRepository.setAsMyRelay(anyHash, clearOther = true) }
+            coVerify(exactly = 0) { contactRepository.commitPreferredRelay("local", any(), anyHash, any(), any()) }
             manager.stop()
         }
 
@@ -3666,7 +4103,7 @@ class PropagationNodeManagerTest {
             // The active relay converges to the legacy nearest node, not the non-matching preferred one.
             assertEquals(announce.destinationHash, myRelayFlow.value?.destinationHash)
             // The non-matching preferred node was NOT selected.
-            coVerify(exactly = 0) { contactRepository.setAsMyRelay("aa11", clearOther = true) }
+            coVerify(exactly = 0) { contactRepository.commitPreferredRelay("local", any(), "aa11", any(), any()) }
             manager.stop()
         }
 
@@ -3765,8 +4202,8 @@ class PropagationNodeManagerTest {
 
             // The removed FromList relay is cleared rather than left active.
             assertNull(myRelayFlow.value)
-            coVerify(exactly = 0) { contactRepository.setAsMyRelay(testDestHash2, clearOther = true) }
-            coVerify(exactly = 1) { contactRepository.clearMyRelay() }
+            coVerify(exactly = 0) { contactRepository.commitPreferredRelay("local", any(), testDestHash2, any(), any()) }
+            coVerify(exactly = 1) { contactRepository.clearAutomaticRelay("local", any()) }
             manager.stop()
         }
 
@@ -3798,7 +4235,7 @@ class PropagationNodeManagerTest {
             drainReadyTasks()
 
             assertEquals(testDestHash3, myRelayFlow.value?.destinationHash)
-            coVerify(exactly = 0) { contactRepository.clearMyRelay() }
+            coVerify(exactly = 0) { contactRepository.clearAutomaticRelay("local", any()) }
             manager.stop()
         }
 
@@ -3850,7 +4287,7 @@ class PropagationNodeManagerTest {
             coVerifyPushed(hash)
             // The write happened once: a repeated emission of the same pair must not re-drive
             // the writer into re-setting the same relay.
-            coVerify(exactly = 1) { contactRepository.setAsMyRelay(hash, clearOther = true) }
+            coVerify(exactly = 1) { contactRepository.commitPreferredRelay("local", any(), hash, any(), any()) }
             manager.stop()
         }
 
@@ -4132,7 +4569,7 @@ class PropagationNodeManagerTest {
     // so the active relay is always backed by a contact; if that creation fails the decision is
     // abandoned rather than half-applied (a relay pointing at a non-existent contact would
     // leave the router routed at a destination the app cannot represent). None of the writer
-    // tests above cover this: they all stub `hasContact -> true`.
+    // tests above check the source of the public key.
 
     @Test
     fun `writer - creates the contact from the announce before pushing the preferred relay`() =
@@ -4150,16 +4587,12 @@ class PropagationNodeManagerTest {
             drainReadyTasks()
 
             val keySlot = slot<ByteArray>()
-            coVerify { contactRepository.addContactFromAnnounce(hash, capture(keySlot)) }
+            coVerify { contactRepository.commitPreferredRelay("local", null, hash, capture(keySlot), any()) }
             assertTrue("contact created with the announce's public key", keySlot.captured.contentEquals(announce.publicKey))
-            coVerify { contactRepository.setAsMyRelay(hash, clearOther = true) }
             coVerifyPushed(hash)
-            // Order is the invariant: the contact must exist before the relay is marked active
-            // and the router is pointed at it. The setAsMyRelay mock updates the relay flow even
-            // when no contact exists, so a reversed order would still pass the calls above.
+            // The atomic relay write must precede the router update.
             coVerifyOrder {
-                contactRepository.addContactFromAnnounce(hash, any())
-                contactRepository.setAsMyRelay(hash, clearOther = true)
+                contactRepository.commitPreferredRelay("local", null, hash, any(), any())
                 rnsLxmf.setOutboundPropagationNode(match { it != null && it.contentEquals(relayBytes(hash)) })
             }
             manager.stop()
@@ -4185,15 +4618,14 @@ class PropagationNodeManagerTest {
             drainReadyTasks()
 
             val keySlot = slot<ByteArray>()
-            coVerify { contactRepository.addContactFromAnnounce(hash, capture(keySlot)) }
+            coVerify { contactRepository.commitPreferredRelay("local", null, hash, capture(keySlot), any()) }
             assertTrue(
                 "contact created with the denormalized key",
                 keySlot.captured.contentEquals(byteArrayOf(0x01, 0x02, 0xA0.toByte())),
             )
             coVerifyPushed(hash)
             coVerifyOrder {
-                contactRepository.addContactFromAnnounce(hash, any())
-                contactRepository.setAsMyRelay(hash, clearOther = true)
+                contactRepository.commitPreferredRelay("local", null, hash, any(), any())
                 rnsLxmf.setOutboundPropagationNode(match { it != null && it.contentEquals(relayBytes(hash)) })
             }
             manager.stop()
@@ -4210,21 +4642,18 @@ class PropagationNodeManagerTest {
             coEvery { announceRepository.getAnnounce(hash) } returns null
             coEvery { preferredRepository.findByHash(hash) } returns
                 preferredNode(hash, "ANY").copy(displayName = "by hash")
-            coEvery { contactRepository.addPendingContact(any(), any()) } returns
-                Result.success(network.columba.app.data.repository.ContactRepository.AddPendingResult.AddedAsPending)
 
             manager.start()
             flushRelayUntilStable()
             drainReadyTasks()
 
-            coVerify { contactRepository.addPendingContact(hash, "by hash") }
+            coVerify { contactRepository.commitPreferredRelay("local", null, hash, null, "by hash") }
             // The hash-only node still becomes the active relay (unlike the creation-failure
             // case below), so the router is routed through it despite having no announce.
             assertEquals(hash, myRelayFlow.value?.destinationHash)
             coVerifyPushed(hash)
             coVerifyOrder {
-                contactRepository.addPendingContact(hash, any())
-                contactRepository.setAsMyRelay(hash, clearOther = true)
+                contactRepository.commitPreferredRelay("local", null, hash, any(), any())
                 rnsLxmf.setOutboundPropagationNode(match { it != null && it.contentEquals(relayBytes(hash)) })
             }
             manager.stop()
@@ -4240,8 +4669,7 @@ class PropagationNodeManagerTest {
             coEvery { preferredRepository.count() } returns 1
             coEvery { contactRepository.hasContact(hash) } returns false
             coEvery { announceRepository.getAnnounce(hash) } returns announce
-            coEvery { contactRepository.addContactFromAnnounce(any(), any()) } returns
-                Result.failure(IllegalStateException("No active identity found"))
+            coEvery { contactRepository.commitPreferredRelay(any(), any(), any(), any(), any()) } returns false
 
             manager.start()
             flushRelayUntilStable()

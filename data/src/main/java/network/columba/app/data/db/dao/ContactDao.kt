@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import network.columba.app.data.db.entity.ContactEntity
 import network.columba.app.data.model.EnrichedContact
 import kotlinx.coroutines.flow.Flow
@@ -432,6 +433,32 @@ interface ContactDao {
      */
     @Query("SELECT * FROM contacts WHERE identityHash = :identityHash AND isMyRelay = 1 LIMIT 1")
     suspend fun getMyRelay(identityHash: String): ContactEntity?
+
+    @Query("SELECT identityHash FROM local_identities WHERE isActive = 1 LIMIT 1")
+    suspend fun activeRelayIdentity(): String?
+
+    @Query(
+        """
+        UPDATE contacts SET isMyRelay = 0
+        WHERE identityHash = :identity AND destinationHash = :expectedRelay AND isMyRelay = 1
+        AND identityHash = (SELECT identityHash FROM local_identities WHERE isActive = 1 LIMIT 1)
+        """,
+    )
+    suspend fun clearAutomaticRelay(identity: String, expectedRelay: String)
+
+    /** Compare and set the captured identity's relay without replacing an existing contact. */
+    @Transaction
+    suspend fun commitRelay(candidate: ContactEntity, expectedRelay: String?): Boolean {
+        val identity = candidate.identityHash
+        val current = getMyRelay(identity)?.destinationHash
+        if (activeRelayIdentity() != identity || current != expectedRelay) return false
+        if (current != candidate.destinationHash) {
+            if (getContact(candidate.destinationHash, identity) == null) insertContact(candidate)
+            clearMyRelay(identity)
+            setAsMyRelay(candidate.destinationHash, identity)
+        }
+        return true
+    }
 
     /**
      * Get the current relay contact as Flow for observing changes

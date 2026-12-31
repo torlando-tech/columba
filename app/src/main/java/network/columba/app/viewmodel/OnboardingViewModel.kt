@@ -438,14 +438,20 @@ class OnboardingViewModel
                     hasCompletedOnboarding = true,
                 )
 
-            if (_state.value.selectedInterfaces.contains(OnboardingInterfaceType.TCP) &&
-                rotateTcpInterfaceAfterApplyFailure()
-            ) {
-                interfaceConfigManager
-                    .applyInterfaceChanges(onServiceReady = onServiceReady)
-                    .onFailure { retryError ->
-                        Log.w(TAG, "Failed to apply rotated TCP interface settings", retryError)
-                    }
+            if (_state.value.selectedInterfaces.contains(OnboardingInterfaceType.TCP)) {
+                // Bounded retry loop: after each failed apply, rotate to the next
+                // distinct community server and re-apply, until one succeeds or the
+                // attempt budget (MAX_TCP_SERVER_ATTEMPTS) is exhausted.
+                var applied = false
+                while (!applied && rotateTcpInterfaceAfterApplyFailure()) {
+                    applied =
+                        interfaceConfigManager
+                            .applyInterfaceChanges(onServiceReady = onServiceReady)
+                            .isSuccess
+                }
+                if (!applied) {
+                    Log.w(TAG, "TCP community server attempts exhausted; continuing offline")
+                }
             }
             return true
         }

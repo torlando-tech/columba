@@ -926,7 +926,11 @@ class OnboardingViewModelTest {
                     targetPort = 4242,
                 )
             coEvery { mockInterfaceRepository.updateInterface(any(), any()) } just Runs
-            coEvery { mockInterfaceConfigManager.applyInterfaceChanges(any(), any()) } returns Result.failure(IllegalStateException("connection failed"))
+            coEvery { mockInterfaceConfigManager.applyInterfaceChanges(any(), any()) } returnsMany
+                listOf(
+                    Result.failure(IllegalStateException("connection failed")),
+                    Result.success(Unit),
+                )
 
             val viewModel = createViewModel()
             advanceUntilIdle()
@@ -951,6 +955,39 @@ class OnboardingViewModelTest {
             coVerify(exactly = 2) { mockInterfaceConfigManager.applyInterfaceChanges(any(), any()) }
             assertTrue(callbackCalled)
             assertTrue(viewModel.state.value.tcpAttemptedHosts.containsAll(setOf("rns.kin.earth", "rmap.world")))
+        }
+
+    @Test
+    fun `completeOnboarding rotates through community servers until attempt budget is exhausted`() =
+        runTest {
+            val existingTcp =
+                createInterfaceEntity(id = 1, type = "TCPClient", name = "rns.kin.earth")
+                    .copy(configJson = """{"target_host":"rns.kin.earth","target_port":4242}""")
+            every { mockInterfaceRepository.allInterfaceEntities } returns MutableStateFlow(listOf(existingTcp))
+            every { mockInterfaceRepository.entityToConfig(any()) } returns
+                InterfaceConfig.TCPClient(
+                    name = "rns.kin.earth",
+                    enabled = true,
+                    targetHost = "rns.kin.earth",
+                    targetPort = 4242,
+                )
+            coEvery { mockInterfaceRepository.updateInterface(any(), any()) } just Runs
+            coEvery { mockInterfaceConfigManager.applyInterfaceChanges(any(), any()) } returns Result.failure(IllegalStateException("connection failed"))
+
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+            viewModel.toggleInterface(OnboardingInterfaceType.TCP)
+            advanceUntilIdle()
+
+            viewModel.completeOnboarding { }
+            advanceUntilIdle()
+
+            // Initial apply plus one re-apply per rotated server, bounded by
+            // MAX_TCP_SERVER_ATTEMPTS = 3 distinct servers.
+            coVerify(exactly = 3) { mockInterfaceConfigManager.applyInterfaceChanges(any(), any()) }
+            coVerify(exactly = 2) { mockInterfaceRepository.updateInterface(any(), any()) }
+            assertEquals(3, viewModel.state.value.tcpAttemptedHosts.size)
+            assertTrue(viewModel.state.value.hasCompletedOnboarding)
         }
 
     @Test

@@ -78,6 +78,7 @@ class MessagingScreenFixture {
     val threadHooks = MutableStateFlow<Map<String, ThreadHookUi>>(emptyMap())
     val threadView = MutableStateFlow<ThreadViewUi?>(null)
     val scrollToMessageId = MutableStateFlow<String?>(null)
+    val firstOutboundId = MutableStateFlow<String?>(null)
     val draftText = MutableStateFlow<String?>(null)
     val isSyncing = MutableStateFlow(false)
     val syncProgress = MutableStateFlow(SyncProgress.Idle)
@@ -197,6 +198,7 @@ class MessagingScreenFixture {
                 threadView = threadView.collectAsState().value,
                 scrollToMessageId = scrollToMessageId.collectAsState().value,
                 draftText = draftText.collectAsState().value,
+                firstOutboundId = firstOutboundId.collectAsState().value,
                 isSyncing = isSyncing.collectAsState().value,
                 syncProgress = syncProgress.collectAsState().value,
                 transferProgress = transferProgress.collectAsState().value,

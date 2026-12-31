@@ -208,7 +208,18 @@ class MessageDetailScreenTest {
     }
 
     @Test
-    fun `status card unknown status displays default sent text`() {
+    fun `relay storage does not imply recipient delivery`() {
+        val message = MessageDetailTestFixtures.propagatedMessage().copy(status = "propagated")
+        composeTestRule.setContent {
+            MessageDetailScreen(messageId = "test-id", onBackClick = {}, message = message)
+        }
+        composeTestRule.onNodeWithText("Stored on relay network").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Delivery unconfirmed").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Delivered").assertDoesNotExist()
+    }
+
+    @Test
+    fun `status card unknown status makes no claim of sending`() {
         val message =
             MessageDetailTestFixtures.createMessageUi(
                     MessageDetailTestFixtures.MessageConfig(status = "unknown_status"),
@@ -222,7 +233,7 @@ class MessageDetailScreenTest {
             )
         }
 
-        composeTestRule.onNodeWithText("Message has been sent").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Delivery unconfirmed").assertIsDisplayed()
     }
 
     // ========== Delivery Method Card Tests - Opportunistic ==========
@@ -298,7 +309,7 @@ class MessageDetailScreenTest {
         composeTestRule.onNodeWithText("Delivery Method").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Propagated").performScrollTo().assertIsDisplayed()
         composeTestRule
-            .onNodeWithText("Delivered via relay node for offline recipients")
+            .onNodeWithText("Uses a relay for offline retrieval")
             .performScrollTo()
             .assertIsDisplayed()
     }

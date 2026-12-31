@@ -108,6 +108,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
+import network.columba.app.di.ApplicationScope
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -147,6 +149,7 @@ class MessagingViewModel
         private val rnsTelephony: RnsTelephony,
         private val microphoneArbiter: MicrophoneAdmissionArbiter = MicrophoneAdmissionArbiter(),
         private val savedState: SavedStateHandle = SavedStateHandle(),
+        @ApplicationScope private val draftScope: CoroutineScope? = null,
     ) : ViewModel() {
         companion object {
             private const val TAG = "MessagingViewModel"
@@ -481,21 +484,22 @@ class MessagingViewModel
                     // restore to finish, otherwise the flush below would save
                     // the still-empty lastDraftText over the real Main draft.
                     draftRestoreJob?.join()
+                    draftFlushJob?.join()
                     // Flush the composer draft to the thread being left
                     // (empty text deletes the draft row).
                     draftSaveJob?.cancel()
                     val fromThreadBytes = fromThreadHex.hexToBytesOrNull()
-                    conversationRepository.saveDraft(peerHash, lastDraftText, fromThreadBytes)
+                    conversationRepository.saveDraft(peerHash, lastDraftText, fromThreadBytes, composerOwner)
                     // Leaving a target that never became a thread is a
                     // cancel: it has no row, so its draft goes with it rather
                     // than lingering unreachable (spec §5).
-                    conversationRepository.discardDraftIfUnsent(peerHash, fromThreadBytes)
+                    conversationRepository.discardDraftIfUnsent(peerHash, fromThreadBytes, composerOwner)
                     lastDraftText = ""
                     // Swap the draft BEFORE announcing the new selection: the
                     // screen retargets its composer when `selectedThread`
                     // changes, so the new target's draft must already be
                     // visible at that point.
-                    val draft = conversationRepository.getDraft(peerHash, threadIdHex.hexToBytesOrNull())
+                    val draft = conversationRepository.getDraft(peerHash, threadIdHex.hexToBytesOrNull(), composerOwner)
                     lastDraftText = draft.orEmpty()
                     _draftText.value = draft
                     _selectedThread.value = threadIdHex
@@ -1091,6 +1095,22 @@ class MessagingViewModel
         private val _contactToggleResult = MutableSharedFlow<ContactToggleResult>()
         val contactToggleResult: SharedFlow<ContactToggleResult> = _contactToggleResult.asSharedFlow()
 
+        // Only the owner hash belongs in navigation state. Draft bodies stay in Room.
+        private var composerOwner: String?
+            get() = savedState["messaging.owner"]
+            set(value) { savedState["messaging.owner"] = value }
+
+        val ownsComposer: Flow<Boolean> = flow {
+            identityRepository.activeIdentity.collect { identity ->
+                if (composerOwner == null) composerOwner = identity?.identityHash
+                emit(identity != null && identity.identityHash == composerOwner)
+            }
+        }.distinctUntilChanged()
+
+        val firstOutboundId: Flow<String?> = flow {
+            composerOwner?.let { emitAll(conversationRepository.observeOnlyOutboundId(it)) }
+        }.distinctUntilChanged()
+
         // Draft state - auto-saves typed message text to database
         private val _draftText = MutableStateFlow<String?>(null)
         val draftText: StateFlow<String?> = _draftText.asStateFlow()
@@ -1106,6 +1126,8 @@ class MessagingViewModel
 
         // Tracks the latest text from onDraftTextChanged so loadMessages can flush it on switch
         private var lastDraftText: String = ""
+        private var draftRevision = 0L
+        private var draftFlushJob: kotlinx.coroutines.Job? = null
 
         // Reply state - tracks which message is being replied to
         private val _pendingReplyTo = MutableStateFlow<network.columba.app.ui.model.ReplyPreviewUi?>(null)
@@ -1840,7 +1862,7 @@ class MessagingViewModel
                 // then the announce row for this destination.
                 val publicKey = resolvePeerPublicKey(peerHash)
 
-                conversationRepository.saveMessage(peerHash, peerName.orEmpty(), message, publicKey)
+                conversationRepository.saveMessage(peerHash, peerName.orEmpty(), message, publicKey, localIdentityHash = composerOwner)
                 Log.d(TAG, "Saved message to database for conversation $peerHash")
                 true
             } catch (e: Exception) {
@@ -1880,14 +1902,10 @@ class MessagingViewModel
             // Flush any pending draft save for the previous conversation
             // (keyed to the thread that composer was targeting).
             val previousHash = _currentConversation.value
-            val previousThreadHex = activeThreadHex.value
-            draftSaveJob?.cancel()
-            draftSaveJob = null
+            if (previousHash == destinationHash && (entryThreadId == null || entryThreadId == _selectedThread.value)) return
+            draftRestoreJob?.cancel()
+            flushPendingDraft()
             if (previousHash != null && previousHash != destinationHash) {
-                viewModelScope.launch {
-                    // lastDraftText holds the most recent text from onDraftTextChanged
-                    saveDraftNow(previousHash, lastDraftText, previousThreadHex.hexToBytesOrNull())
-                }
                 // Leaving the chat ends its composing target: the snapshot is
                 // for recreation, not for a later open, which starts on Main.
                 savedState[SAVED_THREAD] = null
@@ -1898,7 +1916,9 @@ class MessagingViewModel
             // Set current conversation - this triggers the reactive Flow to load messages
             currentPeerName = peerName
             _currentConversation.value = destinationHash
+            _draftText.value = null
             lastDraftText = ""
+            val revision = ++draftRevision
             // Threads P2: a conversation opens on Main (spec §6.2), except when the
             // route named a thread or the process restored a target the user was
             // composing in: a recreation is not a cancel, so that target (and its
@@ -1936,6 +1956,7 @@ class MessagingViewModel
             // Restore draft for this conversation
             draftRestoreJob = viewModelScope.launch {
                 try {
+                    draftFlushJob?.join()
                     // Gate the restore target exactly like the list gates the
                     // display: with the flag off the list is Main, so the draft
                     // must be Main's too (or the composer would show the hidden
@@ -1948,10 +1969,11 @@ class MessagingViewModel
                         conversationRepository.getDraft(
                             destinationHash,
                             entryThreadHex.takeIf { threadsOn }?.hexToBytesOrNull(),
+                            composerOwner,
                         )
+                    if (draftRevision != revision || _currentConversation.value != destinationHash) return@launch
                     _draftText.value = draft
                     lastDraftText = draft.orEmpty()
-                    Log.d(TAG, "Restored draft for $destinationHash: ${draft?.take(30) ?: "none"}")
                 } catch (e: Exception) {
                     Log.e(TAG, "Error restoring draft", e)
                 }
@@ -1983,35 +2005,48 @@ class MessagingViewModel
             val peerHash = _currentConversation.value ?: return
             val threadIdHex = activeThreadHex.value
             lastDraftText = text
+            _draftText.value = text
+            draftRevision++
             draftSaveJob?.cancel()
-            draftSaveJob =
-                viewModelScope.launch {
-                    kotlinx.coroutines.delay(DRAFT_SAVE_DEBOUNCE_MS)
-                    // Re-check: only save if still in the same conversation AND
-                    // chip (per-thread drafts, spec §6.7).
-                    if (_currentConversation.value == peerHash && _selectedThread.value == threadIdHex) {
-                        try {
-                            conversationRepository.saveDraft(peerHash, text, threadIdHex.hexToBytesOrNull())
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Error saving draft", e)
-                        }
-                    }
+            val owner = composerOwner
+            draftSaveJob = (draftScope ?: viewModelScope).launch(Dispatchers.Main.immediate) {
+                kotlinx.coroutines.delay(DRAFT_SAVE_DEBOUNCE_MS)
+                draftFlushJob?.join()
+                if (_currentConversation.value == peerHash && activeThreadHex.value == threadIdHex) {
+                    saveDraftNow(peerHash, text, threadIdHex.hexToBytesOrNull(), owner)
                 }
+            }
         }
 
-        /**
-         * Save draft immediately without debounce.
-         * Used when navigating away from a conversation (or switching chips).
-         */
+        /** Capture values before navigation can change the target or cancel viewModelScope. */
+        fun flushPendingDraft() {
+            val peer = _currentConversation.value ?: return
+            val pending = draftSaveJob?.takeIf { it.isActive } ?: return
+            val text = lastDraftText
+            val thread = activeThreadHex.value.hexToBytesOrNull()
+            val owner = composerOwner
+            pending.cancel()
+            draftSaveJob = null
+            val previous = draftFlushJob
+            draftFlushJob = (draftScope ?: viewModelScope).launch {
+                previous?.join()
+                pending.join()
+                saveDraftNow(peer, text, thread, owner)
+            }
+        }
+
         private suspend fun saveDraftNow(
             peerHash: String,
             text: String,
-            threadId: ByteArray? = null,
+            threadId: ByteArray?,
+            owner: String?,
         ) {
             try {
-                conversationRepository.saveDraft(peerHash, text, threadId)
+                conversationRepository.saveDraft(peerHash, text, threadId, owner)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
-                Log.e(TAG, "Error saving draft immediately", e)
+                Log.e(TAG, "Error saving draft", e)
             }
         }
 
@@ -2156,7 +2191,9 @@ class MessagingViewModel
             val destHashBytes = validateDestinationHash(destinationHash)
             if (sanitized == null || destHashBytes == null) return false
             val identity =
-                loadIdentityIfNeeded() ?: run {
+                loadIdentityIfNeeded()?.takeIf { source ->
+                    composerOwner == null || composerOwner == HexCodec.encode(source.hash)
+                } ?: run {
                     Log.e(TAG, "Failed to load source identity")
                     return false
                 }
@@ -2183,9 +2220,11 @@ class MessagingViewModel
                     "files=${fileAttachments.size}, method=$deliveryMethod, tryPropOnFail=$tryPropOnFail)...",
             )
 
-            // Get user's icon appearance for Sideband/MeshChat interoperability
+            // A switch during payload preparation must not submit under a new identity.
+            val active = identityRepository.getActiveIdentitySync()
+            check(composerOwner == null || active?.identityHash == composerOwner) { "Composer identity changed" }
             val iconAppearance =
-                identityRepository.getActiveIdentitySync()?.let { activeId ->
+                active?.let { activeId ->
                     val name = activeId.iconName
                     val fg = activeId.iconForegroundColor
                     val bg = activeId.iconBackgroundColor
@@ -2548,6 +2587,7 @@ class MessagingViewModel
             threadId: ByteArray? = null,
         ) {
             threadSwitchMutex.withLock {
+                draftFlushJob?.join()
                 // Read the target inside the lock: a switch waiting on this
                 // mutex may restore another thread's draft first, and a stale
                 // comparison here would then clear that thread's draft.
@@ -2558,18 +2598,19 @@ class MessagingViewModel
                 if (onSubmittedTarget) {
                     draftSaveJob?.cancel()
                     lastDraftText = ""
-                    conversationRepository.clearDraft(destinationHash, threadId)
+                    draftRevision++
+                    conversationRepository.clearDraft(destinationHash, threadId, composerOwner)
                     _draftText.value = null
                 } else if (
                     threadId != null &&
-                    conversationRepository.getDraft(destinationHash, threadId) == submittedText
+                    conversationRepository.getDraft(destinationHash, threadId, composerOwner) == submittedText
                 ) {
                     // The user left the submitted target while the send was in
                     // flight; the switch flushed the composer to that target's
                     // draft row. Drop the row only when it still holds exactly
                     // the submitted text — never touch the newly displayed
                     // target's draft or text typed after the send button.
-                    conversationRepository.clearDraft(destinationHash, threadId)
+                    conversationRepository.clearDraft(destinationHash, threadId, composerOwner)
                 }
             }
             if (_pendingReplyTo.value?.messageId == replyToMessageId) clearReplyTo()
@@ -4262,10 +4303,7 @@ class MessagingViewModel
             // Phase 1 threading policy (zero runBlocking in production code).
             // See THREADING_REDESIGN_PLAN.md Phase 1.2
 
-            // Draft saving: the 500ms debounce will have already saved the draft in nearly
-            // all cases. Any unsaved text from the final <500ms window is at most a few
-            // characters. This avoids runBlocking per the threading policy.
-            draftSaveJob?.cancel()
+            flushPendingDraft()
 
             // Links are left open to naturally close via Reticulum's stale timeout (~12 min)
             // rather than explicitly closing - this allows link reuse if user returns quickly

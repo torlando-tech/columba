@@ -1411,6 +1411,30 @@ class MessagingScreenTest {
     }
 
     @Test
+    fun firstOutboundReceiptDistinguishesRelayStorageFromDelivery() {
+        val message = MessagingTestFixtures.createDeliveredMessage(content = "First hello")
+        fixture.firstOutboundId.value = message.id
+        val messages = kotlinx.coroutines.flow.MutableStateFlow(PagingData.from(listOf(message.copy(status = "propagated"))))
+        fixture.messages = messages
+        composeTestRule.setContent {
+            fixture.render(
+                destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
+                peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
+                onBackClick = {},
+            )
+        }
+        composeTestRule.awaitMessageRows()
+        composeTestRule.onNodeWithText("Stored on a relay · Recipient delivery unconfirmed").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Delivered").assertDoesNotExist()
+        messages.value = PagingData.from(listOf(message))
+        composeTestRule.waitForCondition {
+            composeTestRule.onAllNodesWithText("Delivered").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithText("Delivered").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Stored on a relay · Recipient delivery unconfirmed").assertDoesNotExist()
+    }
+
+    @Test
     fun sentMessage_showsDeliveryStatus_delivered() {
         // Given
         val message = MessagingTestFixtures.createDeliveredMessage(content = "Delivered test")

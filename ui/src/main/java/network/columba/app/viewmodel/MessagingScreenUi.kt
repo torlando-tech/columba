@@ -45,6 +45,7 @@ data class MessagingScreenState(
     val threadView: ThreadViewUi? = null,
     val scrollToMessageId: String? = null,
     val draftText: String? = null,
+    val firstOutboundId: String? = null,
     val isSyncing: Boolean = false,
     val syncProgress: SyncProgress = SyncProgress.Idle,
     val transferProgress: Map<String, TransferProgressUpdate> = emptyMap(),

@@ -5,6 +5,9 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +49,17 @@ internal fun MessagingBinding(
 ) {
     val context = LocalContext.current
     val messagingViewModel: MessagingViewModel = hiltViewModel()
+    val ownsComposer by messagingViewModel.ownsComposer.collectAsStateWithLifecycle(initialValue = null)
+    if (ownsComposer != true) {
+        if (ownsComposer == false) {
+            LaunchedEffect(messagingViewModel) { navController.popBackStack() }
+        }
+        return
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { messagingViewModel.flushPendingDraft() }
+    DisposableEffect(messagingViewModel) {
+        onDispose { messagingViewModel.flushPendingDraft() }
+    }
     val sharedTextViewModel: SharedTextViewModel =
         viewModel(viewModelStoreOwner = context as ComponentActivity)
     val sharedImageViewModel: SharedImageViewModel =
@@ -63,6 +77,7 @@ internal fun MessagingBinding(
     val threadHooks by messagingViewModel.threadHooks.collectAsStateWithLifecycle()
     val threadView by messagingViewModel.threadView.collectAsStateWithLifecycle()
     val scrollToMessageId by messagingViewModel.scrollToMessageId.collectAsStateWithLifecycle()
+    val firstOutboundId by messagingViewModel.firstOutboundId.collectAsStateWithLifecycle(initialValue = null)
     val draftText by messagingViewModel.draftText.collectAsStateWithLifecycle()
     val isSyncing by messagingViewModel.isSyncing.collectAsStateWithLifecycle()
     val syncProgress by messagingViewModel.syncProgress.collectAsStateWithLifecycle()
@@ -114,6 +129,7 @@ internal fun MessagingBinding(
                 threadView = threadView,
                 scrollToMessageId = scrollToMessageId,
                 draftText = draftText,
+                firstOutboundId = firstOutboundId,
                 isSyncing = isSyncing,
                 syncProgress = syncProgress,
                 transferProgress = transferProgress,

@@ -946,6 +946,10 @@ class ConversationRepository
             )
         }
 
+        /** Includes queued and failed submissions. A receipt is never required for first use. */
+        fun observeOnlyOutboundId(identityHash: String): Flow<String?> =
+            messageDao.observeOutboundSample(identityHash).map { it.singleOrNull() }
+
         // --- Draft operations ---
 
         /**
@@ -957,9 +961,9 @@ class ConversationRepository
             peerHash: String,
             content: String,
             threadId: ByteArray? = null,
+            localIdentityHash: String? = null,
         ) {
-            val activeIdentity = localIdentityDao.getActiveIdentitySync() ?: return
-            val identityHash = activeIdentity.identityHash
+            val identityHash = localIdentityHash ?: localIdentityDao.getActiveIdentitySync()?.identityHash ?: return
             val isThread = threadId != null && threadId.isNotEmpty()
 
             if (content.isBlank()) {
@@ -1006,9 +1010,10 @@ class ConversationRepository
         suspend fun getDraft(
             peerHash: String,
             threadId: ByteArray? = null,
+            localIdentityHash: String? = null,
         ): String? {
-            val activeIdentity = localIdentityDao.getActiveIdentitySync() ?: return null
-            return draftDao.getDraft(peerHash, activeIdentity.identityHash, threadId.orMainThreadId())?.content
+            val identityHash = localIdentityHash ?: localIdentityDao.getActiveIdentitySync()?.identityHash ?: return null
+            return draftDao.getDraft(peerHash, identityHash, threadId.orMainThreadId())?.content
         }
 
         /**
@@ -1018,9 +1023,10 @@ class ConversationRepository
         suspend fun clearDraft(
             peerHash: String,
             threadId: ByteArray? = null,
+            localIdentityHash: String? = null,
         ) {
-            val activeIdentity = localIdentityDao.getActiveIdentitySync() ?: return
-            draftDao.deleteDraft(peerHash, activeIdentity.identityHash, threadId.orMainThreadId())
+            val identityHash = localIdentityHash ?: localIdentityDao.getActiveIdentitySync()?.identityHash ?: return
+            draftDao.deleteDraft(peerHash, identityHash, threadId.orMainThreadId())
         }
 
         /**
@@ -1614,9 +1620,10 @@ class ConversationRepository
         suspend fun discardDraftIfUnsent(
             peerHash: String,
             threadId: ByteArray?,
+            localIdentityHash: String? = null,
         ) {
             if (threadId == null || threadId.isEmpty()) return
-            val identityHash = localIdentityDao.getActiveIdentitySync()?.identityHash ?: return
+            val identityHash = localIdentityHash ?: localIdentityDao.getActiveIdentitySync()?.identityHash ?: return
             if (threadDao.getThread(identityHash, peerHash, threadId) == null) {
                 draftDao.deleteDraft(peerHash, identityHash, threadId)
             }

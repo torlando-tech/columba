@@ -354,6 +354,10 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE id = :messageId LIMIT 1")
     fun observeMessageById(messageId: String): Flow<MessageEntity?>
 
+    /** Two IDs suffice to distinguish a first outbound submission from an established history. */
+    @Query("SELECT id FROM messages WHERE identityHash = :identityHash AND isFromMe = 1 LIMIT 2")
+    fun observeOutboundSample(identityHash: String): Flow<List<String>>
+
     /** Invalidates when an outgoing row is inserted, including from another process. */
     @Query("SELECT COUNT(*) FROM messages WHERE isFromMe = 1")
     fun observeOutgoingMessageCount(): Flow<Int>

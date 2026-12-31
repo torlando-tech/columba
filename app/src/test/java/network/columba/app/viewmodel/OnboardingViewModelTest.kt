@@ -1179,14 +1179,21 @@ class OnboardingViewModelTest {
             every { mockInterfaceRepository.entityToConfig(auto) } returns
                 InterfaceConfig.AutoInterface(name = "Local WiFi", enabled = true)
 
+            var statsCalls = 0
+            coEvery { transportAdmin.getInterfaceStats("Local WiFi") } answers {
+                statsCalls++
+                mapOf("online" to true)
+            }
             val vm = createViewModel()
             vm.presentation.setResumed(this, true)
             runCurrent()
-            coVerify(atLeast = 1) { transportAdmin.getInterfaceStats("Local WiFi") }
+            val initialStatsCalls = statsCalls
+            assertTrue(initialStatsCalls >= 1)
 
             advanceTimeBy(5_000)
+            runCurrent()
 
-            coVerify(atLeast = 2) { transportAdmin.getInterfaceStats("Local WiFi") }
+            assertTrue(statsCalls > initialStatsCalls)
             assertEquals(
                 OnboardingConnectionStatus.LISTENING,
                 vm.state.value.verification.interfaces

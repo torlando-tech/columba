@@ -10,6 +10,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import network.columba.app.R
 import network.columba.app.audio.Codec2RawAudioCodec
@@ -406,6 +407,7 @@ class MessagingViewModelTest {
     private fun createTestViewModel(
         microphoneArbiter: MicrophoneAdmissionArbiter = MicrophoneAdmissionArbiter(),
         savedState: SavedStateHandle = SavedStateHandle(),
+        draftScope: kotlinx.coroutines.CoroutineScope? = null,
     ): MessagingViewModel =
         MessagingViewModel(
             applicationContext,
@@ -428,6 +430,7 @@ class MessagingViewModelTest {
             rnsTelephony,
             microphoneArbiter,
             savedState,
+            draftScope,
         )
 
     private fun outgoingDeliveryMessage(
@@ -596,6 +599,35 @@ class MessagingViewModelTest {
             advanceUntilIdle()
             coVerify(exactly = 1) { conversationRepository.saveDraft(testPeerHash, "private", null, "owner") }
             coVerify(exactly = 0) { conversationRepository.saveDraft(any(), any(), any(), "other") }
+        }
+
+    @Test
+    fun `a new composer waits for the previous instance to finish flushing the same draft`() =
+        runTest {
+            val original = createTestViewModel(draftScope = this)
+            var stored = "previous"
+            val write = CompletableDeferred<Unit>()
+            coEvery { conversationRepository.getDraft(testPeerHash, null) } coAnswers { stored }
+            coEvery { conversationRepository.saveDraft(testPeerHash, any(), null) } coAnswers {
+                write.await()
+                stored = secondArg<String>()
+            }
+            original.loadMessages(testPeerHash)
+            advanceUntilIdle()
+            original.onDraftTextChanged("latest")
+            original.flushPendingDraft()
+            original.viewModelScope.cancel()
+            val reopened = createTestViewModel()
+            reopened.loadMessages(testPeerHash)
+            advanceUntilIdle()
+            try {
+                coVerify(exactly = 1) { conversationRepository.getDraft(testPeerHash, null) }
+                assertNull(reopened.draftText.value)
+            } finally {
+                write.complete(Unit)
+                advanceUntilIdle()
+            }
+            assertEquals("latest", reopened.draftText.value)
         }
 
     @Test

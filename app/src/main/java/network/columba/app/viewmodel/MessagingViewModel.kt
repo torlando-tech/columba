@@ -484,27 +484,31 @@ class MessagingViewModel
                     // restore to finish, otherwise the flush below would save
                     // the still-empty lastDraftText over the real Main draft.
                     draftRestoreJob?.join()
-                    draftFlushJob?.join()
                     // Flush the composer draft to the thread being left
                     // (empty text deletes the draft row).
                     draftSaveJob?.cancel()
                     val fromThreadBytes = fromThreadHex.hexToBytesOrNull()
-                    conversationRepository.saveDraft(peerHash, lastDraftText, fromThreadBytes, composerOwner)
-                    // Leaving a target that never became a thread is a
-                    // cancel: it has no row, so its draft goes with it rather
-                    // than lingering unreachable (spec §5).
-                    conversationRepository.discardDraftIfUnsent(peerHash, fromThreadBytes, composerOwner)
+                    DraftOperations.ordered(composerOwner, peerHash, fromThreadBytes) {
+                        conversationRepository.saveDraft(peerHash, lastDraftText, fromThreadBytes, composerOwner)
+                        // Leaving a target that never became a thread is a
+                        // cancel: it has no row, so its draft goes with it rather
+                        // than lingering unreachable (spec §5).
+                        conversationRepository.discardDraftIfUnsent(peerHash, fromThreadBytes, composerOwner)
+                    }
                     lastDraftText = ""
                     // Swap the draft BEFORE announcing the new selection: the
                     // screen retargets its composer when `selectedThread`
                     // changes, so the new target's draft must already be
                     // visible at that point.
-                    val draft = conversationRepository.getDraft(peerHash, threadIdHex.hexToBytesOrNull(), composerOwner)
+                    val threadBytes = threadIdHex.hexToBytesOrNull()
+                    val draft =
+                        DraftOperations.ordered(composerOwner, peerHash, threadBytes) {
+                            conversationRepository.getDraft(peerHash, threadBytes, composerOwner)
+                        }
                     lastDraftText = draft.orEmpty()
                     _draftText.value = draft
                     _selectedThread.value = threadIdHex
                     // Thread-aware read path: opening a target clears only its unread.
-                    val threadBytes = threadIdHex.hexToBytesOrNull()
                     if (threadBytes != null) {
                         conversationRepository.markThreadAsRead(peerHash, threadBytes)
                     } else {
@@ -1127,7 +1131,6 @@ class MessagingViewModel
         // Tracks the latest text from onDraftTextChanged so loadMessages can flush it on switch
         private var lastDraftText: String = ""
         private var draftRevision = 0L
-        private var draftFlushJob: kotlinx.coroutines.Job? = null
 
         // Reply state - tracks which message is being replied to
         private val _pendingReplyTo = MutableStateFlow<network.columba.app.ui.model.ReplyPreviewUi?>(null)
@@ -1956,7 +1959,6 @@ class MessagingViewModel
             // Restore draft for this conversation
             draftRestoreJob = viewModelScope.launch {
                 try {
-                    draftFlushJob?.join()
                     // Gate the restore target exactly like the list gates the
                     // display: with the flag off the list is Main, so the draft
                     // must be Main's too (or the composer would show the hidden
@@ -1965,12 +1967,11 @@ class MessagingViewModel
                     // copy has answered, and a cold false would restore Main's
                     // draft under the thread the route opened.
                     val threadsOn = settingsRepository.threadsEnabledFlow.first()
+                    val thread = entryThreadHex.takeIf { threadsOn }?.hexToBytesOrNull()
                     val draft =
-                        conversationRepository.getDraft(
-                            destinationHash,
-                            entryThreadHex.takeIf { threadsOn }?.hexToBytesOrNull(),
-                            composerOwner,
-                        )
+                        DraftOperations.ordered(composerOwner, destinationHash, thread) {
+                            conversationRepository.getDraft(destinationHash, thread, composerOwner)
+                        }
                     if (draftRevision != revision || _currentConversation.value != destinationHash) return@launch
                     _draftText.value = draft
                     lastDraftText = draft.orEmpty()
@@ -2011,7 +2012,6 @@ class MessagingViewModel
             val owner = composerOwner
             draftSaveJob = (draftScope ?: viewModelScope).launch(Dispatchers.Main.immediate) {
                 kotlinx.coroutines.delay(DRAFT_SAVE_DEBOUNCE_MS)
-                draftFlushJob?.join()
                 if (_currentConversation.value == peerHash && activeThreadHex.value == threadIdHex) {
                     saveDraftNow(peerHash, text, threadIdHex.hexToBytesOrNull(), owner)
                 }
@@ -2027,10 +2027,8 @@ class MessagingViewModel
             val owner = composerOwner
             pending.cancel()
             draftSaveJob = null
-            val previous = draftFlushJob
-            draftFlushJob = (draftScope ?: viewModelScope).launch {
-                previous?.join()
-                pending.join()
+            // Join the shared queue before navigation can start another composer restore.
+            (draftScope ?: viewModelScope).launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                 saveDraftNow(peer, text, thread, owner)
             }
         }
@@ -2042,7 +2040,9 @@ class MessagingViewModel
             owner: String?,
         ) {
             try {
-                conversationRepository.saveDraft(peerHash, text, threadId, owner)
+                DraftOperations.ordered(owner, peerHash, threadId) {
+                    conversationRepository.saveDraft(peerHash, text, threadId, owner)
+                }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
@@ -2587,30 +2587,31 @@ class MessagingViewModel
             threadId: ByteArray? = null,
         ) {
             threadSwitchMutex.withLock {
-                draftFlushJob?.join()
-                // Read the target inside the lock: a switch waiting on this
-                // mutex may restore another thread's draft first, and a stale
-                // comparison here would then clear that thread's draft.
-                val onSubmittedTarget =
-                    _currentConversation.value == destinationHash &&
-                        _selectedThread.value == threadId?.toHex() &&
-                        lastDraftText == submittedText
-                if (onSubmittedTarget) {
-                    draftSaveJob?.cancel()
-                    lastDraftText = ""
-                    draftRevision++
-                    conversationRepository.clearDraft(destinationHash, threadId, composerOwner)
-                    _draftText.value = null
-                } else if (
-                    threadId != null &&
-                    conversationRepository.getDraft(destinationHash, threadId, composerOwner) == submittedText
-                ) {
-                    // The user left the submitted target while the send was in
-                    // flight; the switch flushed the composer to that target's
-                    // draft row. Drop the row only when it still holds exactly
-                    // the submitted text — never touch the newly displayed
-                    // target's draft or text typed after the send button.
-                    conversationRepository.clearDraft(destinationHash, threadId, composerOwner)
+                DraftOperations.ordered(composerOwner, destinationHash, threadId) {
+                    // Read the target inside the lock: a switch waiting on this
+                    // mutex may restore another thread's draft first, and a stale
+                    // comparison here would then clear that thread's draft.
+                    val onSubmittedTarget =
+                        _currentConversation.value == destinationHash &&
+                            _selectedThread.value == threadId?.toHex() &&
+                            lastDraftText == submittedText
+                    if (onSubmittedTarget) {
+                        draftSaveJob?.cancel()
+                        lastDraftText = ""
+                        draftRevision++
+                        _draftText.value = null
+                        conversationRepository.clearDraft(destinationHash, threadId, composerOwner)
+                    } else if (
+                        threadId != null &&
+                        conversationRepository.getDraft(destinationHash, threadId, composerOwner) == submittedText
+                    ) {
+                        // The user left the submitted target while the send was in
+                        // flight; the switch flushed the composer to that target's
+                        // draft row. Drop the row only when it still holds exactly
+                        // the submitted text — never touch the newly displayed
+                        // target's draft or text typed after the send button.
+                        conversationRepository.clearDraft(destinationHash, threadId, composerOwner)
+                    }
                 }
             }
             if (_pendingReplyTo.value?.messageId == replyToMessageId) clearReplyTo()

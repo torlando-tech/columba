@@ -75,6 +75,14 @@ internal fun OnboardingBinding(navController: NavHostController) {
         checkingEndpoint = onboardingState.checkingEndpoint,
         connectionPrompt = onboardingState.connectionPrompt,
         onConnectionChoice = onboardingViewModel::answerConnectionPrompt,
+        tcpEndpoint = onboardingState.tcpEndpoint,
+        interfacesReadOnly = onboardingState.interfacesReadOnly,
+        verification = onboardingState.verification,
+        onConfigureRNode = { navController.navigate("rnode_wizard?fromOnboarding=true") },
+        onConfigureTcp = { navController.navigate("tcp_client_wizard?fromOnboarding=true") },
+        onRetryVerification = onboardingViewModel::retryConnectionVerification,
+        onEditConnections = onboardingViewModel::editConnections,
+        onAnnounce = onboardingViewModel::announceNow,
         displayName = onboardingState.displayName,
         selectedInterfaces = onboardingState.selectedInterfaces,
         blePermissionsGranted = onboardingState.blePermissionsGranted,
@@ -134,6 +142,7 @@ internal fun OnboardingBinding(navController: NavHostController) {
             onboardingViewModel.checkBatteryOptimizationStatus(context)
             onboardingViewModel.checkNotificationPermissionStatus(context)
             onboardingViewModel.checkBlePermissionsStatus(context)
+            onboardingViewModel.refreshInterfaceChoices()
         },
         onCurrentPageChange = { page ->
             onboardingViewModel.setCurrentPage(page)
@@ -154,12 +163,14 @@ internal fun OnboardingBinding(navController: NavHostController) {
             }
         },
         onCrashReportingToggle = onboardingViewModel::setCrashReportingEnabled,
-        onStartMessaging = { hasLoRaSelected ->
-            onboardingViewModel.completeOnboarding {
-                onboardingViewModel.completed.trySend(hasLoRaSelected)
+        onStartMessaging = {
+            onboardingViewModel.completeOnboarding { }
+        },
+        onOnboardingComplete = {
+            onboardingViewModel.finishOnboarding {
+                handleOnboardingComplete(false)
             }
         },
-        onOnboardingComplete = handleOnboardingComplete,
         onImportData = {
             navController.navigate("migration")
         },

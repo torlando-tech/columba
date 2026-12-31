@@ -72,7 +72,6 @@ import network.columba.app.ui.screens.onboarding.pages.WelcomePage
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OnboardingPagerScreen(
-    @Suppress("UnusedParameter")
     onOnboardingComplete: (navigateToRNodeWizard: Boolean) -> Unit,
     onImportData: () -> Unit,
     crashReportingAvailable: Boolean,
@@ -106,6 +105,14 @@ fun OnboardingPagerScreen(
     checkingEndpoint: String? = null,
     connectionPrompt: ConnectionPrompt? = null,
     onConnectionChoice: (Boolean) -> Unit = {},
+    tcpEndpoint: String? = null,
+    interfacesReadOnly: Boolean = false,
+    verification: OnboardingVerificationStatus? = null,
+    onConfigureRNode: () -> Unit = {},
+    onConfigureTcp: () -> Unit = {},
+    onRetryVerification: () -> Unit = {},
+    onEditConnections: () -> Unit = {},
+    onAnnounce: () -> Unit = {},
 ) {
     connectionPrompt?.let { ConnectionDialog(it, onConnectionChoice) }
     val context = LocalContext.current
@@ -118,7 +125,11 @@ fun OnboardingPagerScreen(
     // crash reporting is available (sentry flavor). Navigation below is relative
     // (page + 1 / page - 1) so a missing page never breaks indices.
     val pages = remember(crashReportingAvailable) { onboardingPages(crashReportingAvailable) }
-    val pagerState = rememberPagerState(pageCount = { pages.size })
+    val pagerState =
+        rememberPagerState(
+            initialPage = currentPage.coerceIn(0, pages.lastIndex),
+            pageCount = { pages.size },
+        )
 
     // Notification permission launcher (Android 13+)
     val notificationPermissionLauncher =
@@ -234,6 +245,11 @@ fun OnboardingPagerScreen(
                                 blePermissionsDenied = blePermissionsDenied,
                                 onBack = { goBack() },
                                 onContinue = { goNext() },
+                                tcpEndpoint = tcpEndpoint,
+                                interfacesReadOnly = interfacesReadOnly,
+                                isSaving = isSaving,
+                                onConfigureRNode = onConfigureRNode,
+                                onConfigureTcp = onConfigureTcp,
                             )
                         OnboardingPage.PERMISSIONS ->
                             PermissionsPage(
@@ -269,9 +285,21 @@ fun OnboardingPagerScreen(
                                 batteryOptimizationExempt = batteryOptimizationExempt,
                                 isSaving = isSaving,
                                 checkingEndpoint = checkingEndpoint,
+                                verification = verification,
                                 onStartMessaging = {
                                     onStartMessaging(selectedInterfaces.contains(OnboardingInterfaceType.RNODE))
                                 },
+                                onFinishOnboarding = {
+                                    onOnboardingComplete(selectedInterfaces.contains(OnboardingInterfaceType.RNODE))
+                                },
+                                onEditConnections = {
+                                    onEditConnections()
+                                    scope.launch {
+                                        pagerState.animateScrollToPage(pages.indexOf(OnboardingPage.CONNECTIVITY))
+                                    }
+                                },
+                                onRetryVerification = onRetryVerification,
+                                onAnnounce = onAnnounce,
                                 identityHash = identityHash,
                                 destinationHash = destinationHash,
                                 qrCodeData = qrCodeData,

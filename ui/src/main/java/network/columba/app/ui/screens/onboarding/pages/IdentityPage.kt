@@ -120,6 +120,15 @@ fun IdentityPage(
             textAlign = TextAlign.Center,
         )
 
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = stringResource(R.string.onboarding_display_name_visibility),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+
         Spacer(modifier = Modifier.weight(1f))
 
         // Navigation buttons

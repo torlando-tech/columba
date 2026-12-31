@@ -26,6 +26,48 @@ data class OnboardingState(
     val connectionPrompt: ConnectionPrompt? = null,
     val checkingEndpoint: String? = null,
     val tcpAttemptedHosts: Set<String> = emptySet(),
+    val tcpEndpoint: String? = null,
+    val verificationPending: Boolean = false,
+    val interfacesReadOnly: Boolean = false,
+    val verification: OnboardingVerificationStatus = OnboardingVerificationStatus(),
+)
+
+/** Live evidence for one selected interface. Unknown is not a failed connection. */
+@Immutable
+data class OnboardingInterfaceStatus(
+    val type: OnboardingInterfaceType,
+    val name: String,
+    val endpoint: String? = null,
+    val status: OnboardingConnectionStatus = OnboardingConnectionStatus.UNKNOWN,
+    val hardwareAttached: Boolean? = null,
+    val peerObserved: Boolean = false,
+)
+
+enum class OnboardingConnectionStatus {
+    UNKNOWN,
+    WAITING,
+    LISTENING,
+    CONNECTED,
+    UNAVAILABLE,
+    ERROR,
+}
+
+enum class OnboardingRetrievalStatus {
+    UNKNOWN,
+    CHECKING,
+    VERIFIED,
+    UNAVAILABLE,
+}
+
+/** Independent service, interface, peer, and offline-retrieval evidence. */
+@Immutable
+data class OnboardingVerificationStatus(
+    val serviceReady: Boolean? = null,
+    val interfaces: List<OnboardingInterfaceStatus> = emptyList(),
+    val peerObserved: Boolean = false,
+    val retrieval: OnboardingRetrievalStatus = OnboardingRetrievalStatus.UNKNOWN,
+    val warning: UiMessage? = null,
+    val configured: Boolean = false,
 )
 
 /** A null endpoint means the service could not apply the configuration. */

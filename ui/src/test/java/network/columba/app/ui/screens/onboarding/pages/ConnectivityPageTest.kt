@@ -2,6 +2,7 @@ package network.columba.app.ui.screens.onboarding.pages
 
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.isToggleable
@@ -845,5 +846,25 @@ class ConnectivityPageTest {
         assertEquals(OnboardingInterfaceType.BLE, toggledInterfaces[1])
         assertEquals(OnboardingInterfaceType.TCP, toggledInterfaces[2])
         assertEquals(OnboardingInterfaceType.RNODE, toggledInterfaces[3])
+    }
+
+    @Test
+    fun saving_disablesSetupShortcutsAndNavigation() {
+        composeTestRule.setContent {
+            ConnectivityPage(
+                selectedInterfaces = setOf(OnboardingInterfaceType.RNODE, OnboardingInterfaceType.TCP),
+                onInterfaceToggle = {},
+                blePermissionsGranted = false,
+                blePermissionsDenied = false,
+                onBack = {},
+                onContinue = {},
+                isSaving = true,
+            )
+        }
+
+        composeTestRule.onNodeWithText("Set up RNode").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Edit server or private network").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Back").assertIsNotEnabled()
+        composeTestRule.onNodeWithText("Continue").assertIsNotEnabled()
     }
 }

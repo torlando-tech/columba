@@ -12,7 +12,9 @@ import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -27,8 +29,11 @@ import network.columba.app.repository.InterfaceRepository
 import network.columba.app.repository.SettingsRepository
 import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.rns.api.model.InterfaceConfig
+import network.columba.app.rns.api.model.PropagationState
 import network.columba.app.service.InterfaceConfigManager
+import network.columba.app.ui.screens.onboarding.OnboardingConnectionStatus
 import network.columba.app.ui.screens.onboarding.OnboardingInterfaceType
+import network.columba.app.ui.screens.onboarding.OnboardingRetrievalStatus
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -54,6 +59,10 @@ class OnboardingViewModelTest {
     private lateinit var mockCrashReportManager: network.columba.app.util.CrashReportManager
     private lateinit var mockNotificationHelper: NotificationHelper
     private val transportAdmin = mockk<RnsTransportAdmin>()
+    private lateinit var mockRnsCore: network.columba.app.rns.api.RnsCore
+    private lateinit var mockRnsLxmf: network.columba.app.rns.api.RnsLxmf
+    private lateinit var savedStateHandle: androidx.lifecycle.SavedStateHandle
+    private lateinit var propagationFlow: MutableStateFlow<PropagationState>
     private val testDispatcher = StandardTestDispatcher()
 
     @Before
@@ -66,6 +75,18 @@ class OnboardingViewModelTest {
         mockInterfaceConfigManager = mockk()
         mockCrashReportManager = mockk()
         mockNotificationHelper = mockk()
+        mockRnsCore = mockk()
+        mockRnsLxmf = mockk()
+        savedStateHandle = androidx.lifecycle.SavedStateHandle()
+        propagationFlow = MutableStateFlow(PropagationState.IDLE)
+        every { mockRnsCore.networkStatus } returns
+            MutableStateFlow(network.columba.app.rns.api.model.NetworkStatus.READY)
+        every { mockRnsCore.observeAnnounces() } returns emptyFlow()
+        every { mockRnsLxmf.propagationStateFlow } returns propagationFlow
+        every { transportAdmin.interfaceStatusChanged } returns MutableSharedFlow()
+        every { transportAdmin.getBleConnectionDetails() } returns "[]"
+        coEvery { transportAdmin.isSharedInstanceAvailable() } returns false
+        coEvery { transportAdmin.isHostingSharedInstance() } returns false
         coEvery { mockNotificationHelper.setMessagePrivacyLevel(any()) } just Runs
         coEvery { mockCrashReportManager.updateCrashReportingConsent(any(), any(), any()) } returns Unit
 
@@ -107,6 +128,9 @@ class OnboardingViewModelTest {
             mockCrashReportManager,
             mockNotificationHelper,
             transportAdmin,
+            mockRnsCore,
+            mockRnsLxmf,
+            savedStateHandle,
         )
 
     private fun createTestIdentity(
@@ -923,21 +947,15 @@ class OnboardingViewModelTest {
             coEvery { mockIdentityRepository.getActiveIdentitySync() } returns null
             advanceUntilIdle()
 
-            viewModel.state.test {
-                val initialState = awaitItem()
-                assertFalse(initialState.isSaving)
+            assertFalse(viewModel.state.value.isSaving)
 
-                viewModel.completeOnboarding { }
+            viewModel.completeOnboarding { }
 
-                // Should be saving during operation
-                val savingState = awaitItem()
-                assertTrue(savingState.isSaving)
+            // completeOnboarding sets the flag before launching its suspend work.
+            assertTrue(viewModel.state.value.isSaving)
 
-                // After completion
-                advanceUntilIdle()
-                val finalState = awaitItem()
-                assertFalse(finalState.isSaving)
-            }
+            advanceUntilIdle()
+            assertFalse(viewModel.state.value.isSaving)
         }
 
     @Test
@@ -1080,5 +1098,136 @@ class OnboardingViewModelTest {
                 viewModel.nextCommunityServer()?.let { viewModel.recordTcpServerAttempt(it.host) }
             }
             assertEquals(null, viewModel.nextCommunityServer())
+        }
+
+    @Test
+    fun `finishOnboarding enters chats once after verification`() =
+        runTest {
+            val vm = createViewModel()
+            advanceUntilIdle()
+            vm.completeOnboarding { }
+            advanceUntilIdle()
+            assertTrue(vm.state.value.verificationPending)
+
+            var completions = 0
+            vm.finishOnboarding { completions++ }
+            vm.finishOnboarding { completions++ }
+            advanceUntilIdle()
+
+            assertEquals(1, completions)
+            assertFalse(vm.state.value.verificationPending)
+        }
+
+    @Test
+    fun `offline finish works before the first verification attempt`() =
+        runTest {
+            val vm = createViewModel()
+            advanceUntilIdle()
+            var completions = 0
+
+            vm.finishOnboarding { completions++ }
+            vm.finishOnboarding { completions++ }
+            advanceUntilIdle()
+
+            assertEquals(1, completions)
+            assertTrue(vm.state.value.hasCompletedOnboarding)
+            assertFalse(vm.state.value.verificationPending)
+        }
+
+    @Test
+    fun `pending verification resumes without applying twice`() =
+        runTest {
+            savedStateHandle =
+                androidx.lifecycle.SavedStateHandle().apply {
+                    set("onboarding_verification_pending", true)
+                }
+            coEvery { mockSettingsRepository.hasCompletedOnboardingFlow } returns MutableStateFlow(true)
+
+            val vm = createViewModel()
+            advanceUntilIdle()
+
+            assertTrue(vm.state.value.verificationPending)
+            assertTrue(vm.state.value.verification.configured)
+            assertFalse(vm.state.value.isSaving)
+            coVerify(exactly = 0) { mockInterfaceConfigManager.applyInterfaceChanges(any(), any()) }
+        }
+
+    @Test
+    fun `results keep interface peer and retrieval evidence independent`() =
+        runTest {
+            propagationFlow.value =
+                PropagationState(
+                    state = PropagationState.STATE_COMPLETE,
+                    stateName = "complete",
+                    progress = 1f,
+                    messagesReceived = 0,
+                )
+            every { transportAdmin.getBleConnectionDetails() } returns "[{\"identityHash\":\"peer\"}]"
+            coEvery { transportAdmin.getInterfaceStats("Local WiFi") } returns mapOf("online" to true)
+            val auto = createInterfaceEntity(1, "AutoInterface", "Local WiFi")
+            every { mockInterfaceRepository.allInterfaceEntities } returns MutableStateFlow(listOf(auto))
+            every { mockInterfaceRepository.entityToConfig(auto) } returns
+                InterfaceConfig.AutoInterface(name = "Local WiFi", enabled = true)
+
+            val vm = createViewModel()
+            advanceUntilIdle()
+            vm.completeOnboarding { }
+            advanceUntilIdle()
+
+            val verification = vm.state.value.verification
+            assertEquals(
+                OnboardingConnectionStatus.LISTENING,
+                verification.interfaces.single { it.type == OnboardingInterfaceType.AUTO }.status,
+            )
+            assertTrue(verification.peerObserved)
+            assertFalse(
+                verification.interfaces.single { it.type == OnboardingInterfaceType.AUTO }.peerObserved,
+            )
+            assertEquals(OnboardingRetrievalStatus.VERIFIED, verification.retrieval)
+        }
+
+    @Test
+    fun `failed interface stats are shown as an error`() =
+        runTest {
+            val auto = createInterfaceEntity(1, "AutoInterface", "Local WiFi")
+            every { mockInterfaceRepository.allInterfaceEntities } returns MutableStateFlow(listOf(auto))
+            every { mockInterfaceRepository.entityToConfig(auto) } returns
+                InterfaceConfig.AutoInterface(name = "Local WiFi", enabled = true)
+            coEvery { transportAdmin.getInterfaceStats("Local WiFi") } throws IllegalStateException("stats")
+
+            val vm = createViewModel()
+            advanceUntilIdle()
+            vm.completeOnboarding { }
+            advanceUntilIdle()
+
+            assertEquals(
+                OnboardingConnectionStatus.ERROR,
+                vm.state.value.verification.interfaces
+                    .single { it.type == OnboardingInterfaceType.AUTO }
+                    .status,
+            )
+        }
+
+    @Test
+    fun `unchecked saved TCP is disabled without replacing its endpoint`() =
+        runTest {
+            val saved = createInterfaceEntity(42, "TCPClient", "Home relay", enabled = true)
+            every { mockInterfaceRepository.allInterfaceEntities } returns MutableStateFlow(listOf(saved))
+            every { mockInterfaceRepository.entityToConfig(saved) } returns
+                InterfaceConfig.TCPClient(name = "Home relay", targetHost = "rns.kin.earth", targetPort = 12345)
+
+            val vm = createViewModel()
+            advanceUntilIdle()
+            // Select once to restore the saved TCP choice, then explicitly opt out.
+            vm.toggleInterface(OnboardingInterfaceType.TCP)
+            vm.toggleInterface(OnboardingInterfaceType.TCP)
+            vm.completeOnboarding { }
+            advanceUntilIdle()
+
+            coVerify { mockInterfaceRepository.toggleInterfaceEnabled(42, false) }
+            coVerify(exactly = 0) {
+                mockInterfaceRepository.insertInterface(match { it is InterfaceConfig.TCPClient })
+            }
+            assertEquals("rns.kin.earth:12345", vm.state.value.tcpEndpoint)
         }
 }

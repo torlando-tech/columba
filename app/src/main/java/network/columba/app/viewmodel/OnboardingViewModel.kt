@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -29,15 +30,24 @@ import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.notifications.NotificationHelper
 import network.columba.app.repository.InterfaceRepository
 import network.columba.app.repository.SettingsRepository
+import network.columba.app.rns.api.RnsCore
+import network.columba.app.rns.api.RnsLxmf
 import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.rns.api.model.InterfaceConfig
+import network.columba.app.rns.api.model.NetworkStatus
+import network.columba.app.rns.api.model.PropagationState
+import network.columba.app.rns.api.model.toJsonString
 import network.columba.app.service.InterfaceConfigManager
 import network.columba.app.ui.screens.onboarding.ConnectionPrompt
+import network.columba.app.ui.screens.onboarding.OnboardingConnectionStatus
+import network.columba.app.ui.screens.onboarding.OnboardingInterfaceStatus
 import network.columba.app.ui.screens.onboarding.OnboardingInterfaceType
+import network.columba.app.ui.screens.onboarding.OnboardingRetrievalStatus
 import network.columba.app.ui.screens.onboarding.OnboardingState
 import network.columba.app.util.BatteryOptimizationManager
 import network.columba.app.util.CrashReportManager
 import network.columba.app.util.getBlePermissions
+import org.json.JSONArray
 import javax.inject.Inject
 
 /**
@@ -45,8 +55,11 @@ import javax.inject.Inject
  * Handles identity setup, interface selection, and permission requests.
  */
 @HiltViewModel
+// Onboarding orchestration keeps the existing UI action surface together.
+@Suppress("TooManyFunctions")
 class OnboardingViewModel
     @Inject
+    @Suppress("LongParameterList") // Hilt DI requires each collaborator as a constructor parameter
     constructor(
         private val settingsRepository: SettingsRepository,
         private val identityRepository: IdentityRepository,
@@ -55,6 +68,9 @@ class OnboardingViewModel
         private val crashReportManager: CrashReportManager,
         private val notificationHelper: NotificationHelper,
         private val transportAdmin: RnsTransportAdmin,
+        private val rnsCore: RnsCore,
+        private val rnsLxmf: RnsLxmf,
+        private val savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
         companion object {
             private const val TAG = "OnboardingViewModel"
@@ -62,6 +78,14 @@ class OnboardingViewModel
 
             /** Bounded set of distinct community servers tried before giving up. */
             const val MAX_TCP_SERVER_ATTEMPTS = 3
+
+            private const val STATE_PAGE = "onboarding_page"
+            private const val STATE_NAME = "onboarding_display_name"
+            private const val STATE_INTERFACES = "onboarding_selected_interfaces"
+            private const val STATE_PENDING = "onboarding_verification_pending"
+            private const val STATE_ATTEMPTED_HOSTS = "onboarding_tcp_attempted_hosts"
+            private const val STATE_CREATED_TCP_ID = "onboarding_created_tcp_id"
+            private const val STATE_CREATED_TCP_CONFIG = "onboarding_created_tcp_config"
         }
 
         /**
@@ -70,7 +94,7 @@ class OnboardingViewModel
          * instead of retrying the same one.
          */
         fun recordTcpServerAttempt(host: String) {
-            _state.value = _state.value.copy(tcpAttemptedHosts = _state.value.tcpAttemptedHosts + host)
+            updateProgress { it.copy(tcpAttemptedHosts = it.tcpAttemptedHosts + host) }
         }
 
         /**
@@ -87,6 +111,9 @@ class OnboardingViewModel
 
         private val _state = MutableStateFlow(OnboardingState())
         val state: StateFlow<OnboardingState> = _state.asStateFlow()
+        private var onboardingCreatedTcpId: Long? = savedStateHandle.get<Long>(STATE_CREATED_TCP_ID)
+        private var onboardingCreatedTcpConfig: String? =
+            savedStateHandle.get<String>(STATE_CREATED_TCP_CONFIG)
 
         /**
          * True when the active identity's Keystore-wrapped key blob survived a
@@ -123,7 +150,182 @@ class OnboardingViewModel
         private var privacyLevelLoaded = false
 
         init {
+            restoreProgress()
             checkOnboardingStatus()
+            observeConnectionEvidence()
+        }
+
+        private fun restoreProgress() {
+            savedStateHandle
+                .get<List<String>>(STATE_INTERFACES)
+                ?.mapNotNull { onboardingValueOrNull { OnboardingInterfaceType.valueOf(it) } }
+                ?.toSet()
+                ?.let { _state.value = _state.value.copy(selectedInterfaces = it) }
+            _state.value =
+                _state.value.copy(
+                    currentPage = savedStateHandle.get<Int>(STATE_PAGE) ?: _state.value.currentPage,
+                    displayName = savedStateHandle.get<String>(STATE_NAME) ?: _state.value.displayName,
+                    verificationPending = savedStateHandle.get<Boolean>(STATE_PENDING) ?: false,
+                    tcpAttemptedHosts =
+                        savedStateHandle.get<List<String>>(STATE_ATTEMPTED_HOSTS).orEmpty().toSet(),
+                )
+        }
+
+        private fun persistProgress() {
+            val state = _state.value
+            savedStateHandle[STATE_PAGE] = state.currentPage
+            savedStateHandle[STATE_NAME] = state.displayName
+            savedStateHandle[STATE_INTERFACES] = state.selectedInterfaces.map { it.name }
+            savedStateHandle[STATE_PENDING] = state.verificationPending
+            savedStateHandle[STATE_ATTEMPTED_HOSTS] = state.tcpAttemptedHosts.toList()
+            savedStateHandle[STATE_CREATED_TCP_ID] = onboardingCreatedTcpId
+            savedStateHandle[STATE_CREATED_TCP_CONFIG] = onboardingCreatedTcpConfig
+        }
+
+        private fun updateProgress(block: (OnboardingState) -> OnboardingState) {
+            _state.value = block(_state.value)
+            persistProgress()
+        }
+
+        private inline fun <T> onboardingValueOrNull(block: () -> T): T? =
+            try {
+                block()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                Log.w(TAG, "Onboarding backend call failed", e)
+                null
+            }
+
+        private fun observeConnectionEvidence() {
+            viewModelScope.launch {
+                onboardingValueOrNull { rnsCore.networkStatus }?.collect { status ->
+                    _state.value =
+                        _state.value.copy(
+                            verification = _state.value.verification.copy(serviceReady = status == NetworkStatus.READY),
+                        )
+                }
+            }
+            viewModelScope.launch {
+                onboardingValueOrNull { rnsLxmf.propagationStateFlow }?.collect { propagation ->
+                    val retrieval =
+                        when {
+                            propagation.stateName.contains("fail", ignoreCase = true) ->
+                                OnboardingRetrievalStatus.UNAVAILABLE
+                            propagation.state == PropagationState.STATE_COMPLETE ->
+                                OnboardingRetrievalStatus.VERIFIED
+                            propagation.state == PropagationState.STATE_IDLE ->
+                                OnboardingRetrievalStatus.UNKNOWN
+                            else -> OnboardingRetrievalStatus.CHECKING
+                        }
+                    _state.value =
+                        _state.value.copy(verification = _state.value.verification.copy(retrieval = retrieval))
+                }
+            }
+            viewModelScope.launch {
+                onboardingValueOrNull { rnsCore.observeAnnounces() }?.collect {
+                    _state.value =
+                        _state.value.copy(
+                            verification = _state.value.verification.copy(peerObserved = true),
+                        )
+                    refreshInterfaceStatuses()
+                }
+            }
+            viewModelScope.launch {
+                onboardingValueOrNull { transportAdmin.interfaceStatusChanged }?.collect {
+                    refreshInterfaceStatuses()
+                }
+            }
+            viewModelScope.launch {
+                refreshSharedInstanceState()
+                if (_state.value.verificationPending) refreshInterfaceStatuses()
+            }
+        }
+
+        @Suppress("CyclomaticComplexMethod") // One status branch per interface/evidence combination
+        private suspend fun refreshInterfaceStatuses() {
+            val state = _state.value
+            if (!state.verificationPending) return
+            val entities = interfaceRepository.allInterfaceEntities.first()
+            val blePeerObserved = hasBlePeers()
+            val peerObserved = state.verification.peerObserved || blePeerObserved
+            val interfaces =
+                state.selectedInterfaces.map { type ->
+                    val dbType =
+                        when (type) {
+                            OnboardingInterfaceType.AUTO -> "AutoInterface"
+                            OnboardingInterfaceType.BLE -> "AndroidBLE"
+                            OnboardingInterfaceType.TCP -> "TCPClient"
+                            OnboardingInterfaceType.RNODE -> "RNode"
+                        }
+                    val entity = entities.firstOrNull { it.type == dbType }
+                    val config =
+                        entity?.let {
+                            onboardingValueOrNull { interfaceRepository.entityToConfig(it) }
+                        }
+                    var statsFailed = false
+                    val stats =
+                        config?.let {
+                            try {
+                                transportAdmin.getInterfaceStats(it.name)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (e: Exception) {
+                                statsFailed = true
+                                Log.w(TAG, "Could not read stats for ${it.name}", e)
+                                null
+                            }
+                        }
+                    val online = stats?.get("online") as? Boolean
+                    val status =
+                        when {
+                            statsFailed -> OnboardingConnectionStatus.ERROR
+                            online == true && type == OnboardingInterfaceType.AUTO ->
+                                OnboardingConnectionStatus.LISTENING
+                            online == true -> OnboardingConnectionStatus.CONNECTED
+                            online == false && state.verification.serviceReady == true ->
+                                OnboardingConnectionStatus.UNAVAILABLE
+                            online == false -> OnboardingConnectionStatus.WAITING
+                            else -> OnboardingConnectionStatus.UNKNOWN
+                        }
+                    OnboardingInterfaceStatus(
+                        type = type,
+                        name = config?.name ?: type.name,
+                        endpoint =
+                            (config as? InterfaceConfig.TCPClient)?.let {
+                                "${it.targetHost}:${it.targetPort}"
+                            },
+                        status = status,
+                        hardwareAttached =
+                            if (type == OnboardingInterfaceType.RNODE) {
+                                onboardingValueOrNull { transportAdmin.rnodeAvailableFlow.value }
+                            } else {
+                                null
+                            },
+                        peerObserved = type == OnboardingInterfaceType.BLE && blePeerObserved,
+                    )
+                }
+            _state.value =
+                _state.value.copy(
+                    verification = _state.value.verification.copy(interfaces = interfaces, peerObserved = peerObserved),
+                )
+        }
+
+        private fun hasBlePeers(): Boolean =
+            onboardingValueOrNull { transportAdmin.getBleConnectionDetails() }
+                ?.let { onboardingValueOrNull { JSONArray(it).length() > 0 } }
+                ?: false
+
+        private suspend fun refreshSharedInstanceState() {
+            try {
+                val available = transportAdmin.isSharedInstanceAvailable()
+                val hosting = transportAdmin.isHostingSharedInstance()
+                _state.value = _state.value.copy(interfacesReadOnly = available && !hosting)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not read shared-instance ownership", e)
+            }
         }
 
         /**
@@ -136,6 +338,7 @@ class OnboardingViewModel
          * welcome flow. Users upgrading from the brief pre-onboarding window will
          * see onboarding once and can Skip to keep their data.
          */
+        @Suppress("CyclomaticComplexMethod") // Restores persisted choices and endpoint evidence
         private fun checkOnboardingStatus() {
             viewModelScope.launch {
                 try {
@@ -143,6 +346,64 @@ class OnboardingViewModel
                     // Load the persisted level so re-running onboarding starts from the
                     // user's current choice instead of silently resetting it.
                     val privacyLevel = settingsRepository.notificationPrivacyLevelFlow.first()
+                    val pending = _state.value.verificationPending
+                    if (!hasCompleted || pending) {
+                        val entities = interfaceRepository.allInterfaceEntities.first()
+                        val savedSelection = savedStateHandle.get<List<String>>(STATE_INTERFACES)
+                        val selected =
+                            savedSelection
+                                ?.mapNotNull { onboardingValueOrNull { OnboardingInterfaceType.valueOf(it) } }
+                                ?.toSet()
+                                ?: if (pending) {
+                                    entities
+                                        .mapNotNull { entity ->
+                                            when (entity.type) {
+                                                "AutoInterface" -> OnboardingInterfaceType.AUTO
+                                                "AndroidBLE" -> OnboardingInterfaceType.BLE
+                                                "TCPClient" -> OnboardingInterfaceType.TCP
+                                                "RNode" -> OnboardingInterfaceType.RNODE
+                                                else -> null
+                                            }
+                                        }.toSet()
+                                        .ifEmpty { setOf(OnboardingInterfaceType.AUTO) }
+                                } else {
+                                    setOf(OnboardingInterfaceType.AUTO)
+                                }
+                        val tcp =
+                            entities
+                                .firstOrNull { it.type == "TCPClient" }
+                                ?.let { entity ->
+                                    onboardingValueOrNull { interfaceRepository.entityToConfig(entity) }
+                                        as? InterfaceConfig.TCPClient
+                                }
+                        val proposedEndpoint =
+                            tcp?.let { "${it.targetHost}:${it.targetPort}" }
+                                ?: _state.value.tcpEndpoint
+                                ?: if (OnboardingInterfaceType.TCP in selected) {
+                                    TcpCommunityServers.servers.firstOrNull()?.let { "${it.host}:${it.port}" }
+                                } else {
+                                    null
+                                }
+                        _state.value =
+                            _state.value.copy(
+                                displayName = savedStateHandle.get<String>(STATE_NAME) ?: _state.value.displayName,
+                                selectedInterfaces = selected,
+                                tcpEndpoint = proposedEndpoint,
+                                isSaving = false,
+                                connectionPrompt = null,
+                                checkingEndpoint = null,
+                                verification =
+                                    _state.value.verification.copy(
+                                        configured = pending && hasCompleted,
+                                        warning =
+                                            if (pending && !hasCompleted) {
+                                                UiMessage.Text(network.columba.app.ui.R.string.onboarding_setup_interrupted)
+                                            } else {
+                                                _state.value.verification.warning
+                                            },
+                                    ),
+                            )
+                    }
                     _state.value =
                         _state.value.copy(
                             isLoading = false,
@@ -150,6 +411,7 @@ class OnboardingViewModel
                             notificationPrivacyLevel = privacyLevel,
                         )
                     privacyLevelLoaded = true
+                    persistProgress()
                     Log.d(TAG, "Onboarding status checked: hasCompleted=$hasCompleted, privacyLevel=${privacyLevel.name}")
                 } catch (e: Exception) {
                     Log.e(TAG, "Error checking onboarding status", e)
@@ -162,14 +424,14 @@ class OnboardingViewModel
          * Set the current page index.
          */
         fun setCurrentPage(page: Int) {
-            _state.value = _state.value.copy(currentPage = page)
+            updateProgress { it.copy(currentPage = page) }
         }
 
         /**
          * Update the display name as the user types.
          */
         fun updateDisplayName(name: String) {
-            _state.value = _state.value.copy(displayName = name, error = null)
+            updateProgress { it.copy(displayName = name, error = null) }
         }
 
         /**
@@ -199,7 +461,78 @@ class OnboardingViewModel
             } else {
                 currentSelection.add(interfaceType)
             }
-            _state.value = _state.value.copy(selectedInterfaces = currentSelection)
+            updateProgress { it.copy(selectedInterfaces = currentSelection) }
+        }
+
+        /** Return to connection choices without losing the saved verification attempt. */
+        fun editConnections() {
+            updateProgress {
+                it.copy(
+                    verification = it.verification.copy(configured = false, warning = null),
+                    connectionPrompt = null,
+                )
+            }
+        }
+
+        /** Retry an interrupted or unconfirmed setup explicitly; never on recreation. */
+        fun retryConnectionVerification() {
+            updateProgress {
+                it.copy(
+                    verification = it.verification.copy(configured = false, warning = null),
+                    connectionPrompt = null,
+                    isSaving = false,
+                )
+            }
+            completeOnboarding { }
+        }
+
+        /** Announce only after the user explicitly asks for a same-network check. */
+        fun announceNow() {
+            val displayName =
+                _state.value.displayName
+                    .trim()
+                    .ifEmpty { DEFAULT_DISPLAY_NAME }
+            viewModelScope.launch {
+                try {
+                    rnsCore.triggerAutoAnnounce(displayName)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not announce from onboarding", e)
+                }
+            }
+        }
+
+        /** Enter Chats once the user has seen the verification results. */
+        fun finishOnboarding(onComplete: () -> Unit) {
+            val state = _state.value
+            if (state.isSaving || (state.hasCompletedOnboarding && !state.verificationPending)) return
+            updateProgress { it.copy(isSaving = true) }
+            viewModelScope.launch {
+                try {
+                    if (!_state.value.hasCompletedOnboarding) {
+                        settingsRepository.markOnboardingCompleted()
+                    }
+                    updateProgress {
+                        it.copy(
+                            isSaving = false,
+                            verificationPending = false,
+                            hasCompletedOnboarding = true,
+                            connectionPrompt = null,
+                        )
+                    }
+                    onComplete()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (e: Exception) {
+                    updateProgress {
+                        it.copy(
+                            isSaving = false,
+                            error = e.toUiMessage(R.string.onboarding_save_failed),
+                        )
+                    }
+                }
+            }
         }
 
         /**
@@ -233,9 +566,9 @@ class OnboardingViewModel
 
             // If permissions were denied, remove BLE from selected interfaces
             if (!allGranted && anyDenied) {
-                val currentSelection = _state.value.selectedInterfaces.toMutableSet()
-                currentSelection.remove(OnboardingInterfaceType.BLE)
-                _state.value = _state.value.copy(selectedInterfaces = currentSelection)
+                updateProgress {
+                    it.copy(selectedInterfaces = it.selectedInterfaces - OnboardingInterfaceType.BLE)
+                }
             }
         }
 
@@ -323,6 +656,32 @@ class OnboardingViewModel
             Log.d(TAG, "BLE permissions status: allGranted=$allGranted, anyDenied=$anyDenied")
         }
 
+        /** Re-read saved endpoints when returning from an existing setup flow. */
+        fun refreshInterfaceChoices() {
+            viewModelScope.launch {
+                try {
+                    val tcp =
+                        interfaceRepository
+                            .allInterfaceEntities
+                            .first()
+                            .firstOrNull { it.type == "TCPClient" }
+                            ?.let { entity ->
+                                onboardingValueOrNull { interfaceRepository.entityToConfig(entity) }
+                                    as? InterfaceConfig.TCPClient
+                            }
+                    _state.value =
+                        _state.value.copy(
+                            tcpEndpoint = tcp?.let { "${it.targetHost}:${it.targetPort}" },
+                        )
+                    refreshInterfaceStatuses()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not refresh interface choices", e)
+                }
+            }
+        }
+
         /**
          * Complete onboarding with all selected settings.
          * Creates interfaces and saves display name.
@@ -330,8 +689,19 @@ class OnboardingViewModel
          * @param onComplete Callback invoked after successful completion
          */
         fun completeOnboarding(onComplete: () -> Unit) {
-            if (_state.value.isSaving || submitted) return
-            _state.value = _state.value.copy(isSaving = true, error = null, tcpAttemptedHosts = emptySet())
+            val state = _state.value
+            if (state.isSaving || submitted) return
+            if (state.verificationPending && state.verification.configured) return
+            updateProgress {
+                it.copy(
+                    isSaving = true,
+                    error = null,
+                    tcpAttemptedHosts =
+                        if (state.verificationPending) state.tcpAttemptedHosts else emptySet(),
+                    verificationPending = true,
+                    verification = it.verification.copy(configured = false, warning = null),
+                )
+            }
             viewModelScope.launch {
                 try {
                     var hasWarnings = false
@@ -380,20 +750,34 @@ class OnboardingViewModel
                     settingsRepository.markCrashReportingPromptSeen()
 
                     applyOnboardingInterfaceChanges(setup, hasWarnings)
+                    refreshInterfaceStatuses()
                     settingsRepository.markOnboardingCompleted()
                     submitted = true
-                    _state.value = _state.value.copy(isSaving = false, checkingEndpoint = null, hasCompletedOnboarding = true)
+                    updateProgress {
+                        it.copy(
+                            isSaving = false,
+                            checkingEndpoint = null,
+                            hasCompletedOnboarding = true,
+                            verificationPending = true,
+                            verification = it.verification.copy(configured = true),
+                        )
+                    }
                     onComplete()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (e: Exception) {
                     Log.e(TAG, "Error completing onboarding", e)
-                    _state.value =
-                        _state.value.copy(
+                    updateProgress {
+                        it.copy(
                             isSaving = false,
                             checkingEndpoint = null,
                             error = e.toUiMessage(R.string.onboarding_save_failed),
+                            verification =
+                                it.verification.copy(
+                                    warning = UiMessage.Text(network.columba.app.ui.R.string.onboarding_setup_interrupted),
+                                ),
                         )
+                    }
                 }
             }
         }
@@ -415,10 +799,12 @@ class OnboardingViewModel
             choices.answer(tryNext)
         }
 
+        @Suppress("ReturnCount") // Each early exit preserves a distinct setup outcome
         private suspend fun applyOnboardingInterfaceChanges(
             setup: InterfaceSetup,
             hasWarnings: Boolean,
         ) {
+            if (_state.value.interfacesReadOnly) return
             var tcp = setup.tcp
             repeat(MAX_TCP_SERVER_ATTEMPTS) {
                 val endpoint = tcp?.let { config -> "${config.targetHost}:${config.targetPort}" }
@@ -447,8 +833,12 @@ class OnboardingViewModel
                 )
             if (!choices.ask(prompt) || createdId == null || next == null) return null
             val replacement = next.asTcpConfig()
-            return if (interfaceRepository.replaceOnboardingTcp(createdId, current, replacement)) {
+            val id = requireNotNull(createdId)
+            return if (interfaceRepository.replaceOnboardingTcp(id, current, replacement)) {
+                onboardingCreatedTcpId = id
+                onboardingCreatedTcpConfig = replacement.toJsonString()
                 recordTcpServerAttempt(next.host)
+                persistProgress()
                 replacement
             } else {
                 choices.ask(ConnectionPrompt(null))
@@ -456,16 +846,21 @@ class OnboardingViewModel
             }
         }
 
+        @Suppress("CyclomaticComplexMethod", "LoopWithTooManyJumpStatements")
         private suspend fun createSelectedInterfaces(): InterfaceSetup {
             var tcp: InterfaceConfig.TCPClient? = null
-            var createdTcpId: Long? = null
             var success = true
-            val selectedInterfaces = _state.value.selectedInterfaces
-
-            // Get existing interface entities (which include IDs)
+            val state = _state.value
+            val selectedInterfaces = state.selectedInterfaces
             val existingEntities = interfaceRepository.allInterfaceEntities.first()
+            var createdTcpId =
+                onboardingCreatedTcpId?.takeIf { id ->
+                    existingEntities.any {
+                        it.id == id && it.type == "TCPClient" && it.configJson == onboardingCreatedTcpConfig
+                    }
+                }
+            if (state.interfacesReadOnly) createdTcpId = null
 
-            // Map interface types to database type strings
             val typeMapping =
                 mapOf(
                     OnboardingInterfaceType.AUTO to "AutoInterface",
@@ -474,13 +869,21 @@ class OnboardingViewModel
                     OnboardingInterfaceType.RNODE to "RNode",
                 )
 
-            // Process each interface type
             for ((onboardingType, dbType) in typeMapping) {
                 val isSelected = selectedInterfaces.contains(onboardingType)
                 val existingEntity = existingEntities.find { it.type == dbType }
 
+                if (state.interfacesReadOnly) {
+                    if (onboardingType == OnboardingInterfaceType.TCP && isSelected) {
+                        tcp =
+                            existingEntity?.let {
+                                interfaceRepository.entityToConfig(it) as InterfaceConfig.TCPClient
+                            }
+                    }
+                    continue
+                }
+
                 when {
-                    // RNode requires wizard setup, don't auto-create or modify
                     onboardingType == OnboardingInterfaceType.RNODE -> {
                         Log.d(TAG, "RNode requires wizard setup, skipping")
                     }
@@ -491,6 +894,9 @@ class OnboardingViewModel
                         existingEntities.filter { it.type == dbType && it.enabled }.forEach {
                             interfaceRepository.toggleInterfaceEnabled(it.id, false)
                         }
+                        createdTcpId = null
+                        onboardingCreatedTcpId = null
+                        onboardingCreatedTcpConfig = null
                     }
                     existingEntity != null -> {
                         if (onboardingType == OnboardingInterfaceType.TCP) {
@@ -500,7 +906,6 @@ class OnboardingViewModel
                         Log.d(TAG, "$dbType ${if (isSelected) "enabled" else "disabled"}")
                     }
 
-                    // Interface doesn't exist and is selected - create it
                     isSelected -> {
                         val config = onboardingType.defaultConfig { nextCommunityServer() } ?: continue
                         val id = interfaceRepository.insertForOnboarding(config)
@@ -509,16 +914,20 @@ class OnboardingViewModel
                         } else if (config is InterfaceConfig.TCPClient) {
                             tcp = config
                             createdTcpId = id
+                            onboardingCreatedTcpId = id
+                            onboardingCreatedTcpConfig = config.toJsonString()
                             recordTcpServerAttempt(config.targetHost)
                         }
                     }
 
-                    // Interface doesn't exist and is not selected - nothing to do
-                    else -> {
-                        Log.d(TAG, "$dbType not selected and doesn't exist, skipping")
-                    }
+                    else -> Log.d(TAG, "$dbType not selected and doesn't exist, skipping")
                 }
             }
+            if (createdTcpId == null) {
+                onboardingCreatedTcpId = null
+                onboardingCreatedTcpConfig = null
+            }
+            persistProgress()
             return InterfaceSetup(success, tcp, createdTcpId)
         }
 
@@ -533,7 +942,7 @@ class OnboardingViewModel
          */
         fun skipOnboarding(onComplete: () -> Unit) {
             if (_state.value.isSaving || submitted) return
-            _state.value = _state.value.copy(isSaving = true)
+            updateProgress { it.copy(isSaving = true, verificationPending = false) }
             viewModelScope.launch {
                 try {
                     // Set default display name
@@ -578,7 +987,9 @@ class OnboardingViewModel
                         _state.value.copy(
                             isSaving = false,
                             hasCompletedOnboarding = true,
+                            verificationPending = false,
                         )
+                    persistProgress()
                     Log.d(TAG, "Onboarding skipped, navigating to main screen")
                     onComplete()
 

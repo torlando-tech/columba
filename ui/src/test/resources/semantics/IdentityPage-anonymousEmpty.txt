@@ -4,7 +4,7 @@ Node
  |-Node
    IsTraversalGroup = 'true'
    Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
-   VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=2.0, reverseScrolling=false)'
+   VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=46.0, reverseScrolling=false)'
    Actions = [ScrollBy, ScrollByOffset]
     |-Node
     | Text = '[Your Identity]'
@@ -26,6 +26,9 @@ Node
     | MergeDescendants = 'true'
     |-Node
     | Text = '[You can change this anytime, or create multiple identities for different contexts.]'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node
+    | Text = '[People on the network can see this name when you announce.]'
     | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
     |-Node
     | Focused = 'false'

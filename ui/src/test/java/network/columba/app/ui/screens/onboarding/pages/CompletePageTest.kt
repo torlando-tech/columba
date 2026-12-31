@@ -16,7 +16,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.ui.screens.onboarding.OnboardingConnectionStatus
+import network.columba.app.ui.screens.onboarding.OnboardingInterfaceStatus
 import network.columba.app.ui.screens.onboarding.OnboardingInterfaceType
+import network.columba.app.ui.screens.onboarding.OnboardingVerificationStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -954,5 +957,82 @@ class CompletePageTest {
 
         // Then
         composeTestRule.onNodeWithText("Share Identity").assertDoesNotExist()
+    }
+
+    @Test
+    fun verificationResults_offerExplicitChatsAndOfflineActions() {
+        var finishes = 0
+        var edits = 0
+        composeTestRule.setContent {
+            CompletePage(
+                displayName = "Test User",
+                selectedInterfaces = setOf(OnboardingInterfaceType.AUTO),
+                notificationsEnabled = true,
+                batteryOptimizationExempt = true,
+                isSaving = false,
+                onStartMessaging = {},
+                verification = OnboardingVerificationStatus(configured = true),
+                onFinishOnboarding = { finishes++ },
+                onEditConnections = { edits++ },
+            )
+        }
+
+        composeTestRule.onNodeWithText("Go to Chats").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Continue offline").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Change connections").performScrollTo().performClick()
+
+        assertEquals(2, finishes)
+        assertEquals(1, edits)
+    }
+
+    @Test
+    fun verificationResults_offlineStatusOffersRetry() {
+        var retries = 0
+        composeTestRule.setContent {
+            CompletePage(
+                displayName = "Test User",
+                selectedInterfaces = setOf(OnboardingInterfaceType.TCP),
+                notificationsEnabled = true,
+                batteryOptimizationExempt = true,
+                isSaving = false,
+                onStartMessaging = {},
+                verification =
+                    OnboardingVerificationStatus(
+                        configured = true,
+                        interfaces =
+                            listOf(
+                                OnboardingInterfaceStatus(
+                                    type = OnboardingInterfaceType.TCP,
+                                    name = "Internet (TCP)",
+                                    status = OnboardingConnectionStatus.UNAVAILABLE,
+                                ),
+                            ),
+                    ),
+                onRetryVerification = { retries++ },
+            )
+        }
+
+        composeTestRule.onNodeWithText("Retry connection check").performScrollTo().performClick()
+        assertEquals(1, retries)
+    }
+
+    @Test
+    fun verificationResults_announceRequiresExplicitTap() {
+        var announces = 0
+        composeTestRule.setContent {
+            CompletePage(
+                displayName = "Test User",
+                selectedInterfaces = setOf(OnboardingInterfaceType.AUTO),
+                notificationsEnabled = true,
+                batteryOptimizationExempt = true,
+                isSaving = false,
+                onStartMessaging = {},
+                verification = OnboardingVerificationStatus(serviceReady = true),
+                onAnnounce = { announces++ },
+            )
+        }
+
+        composeTestRule.onNodeWithText("Announce now").performScrollTo().performClick()
+        assertEquals(1, announces)
     }
 }

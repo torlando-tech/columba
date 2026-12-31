@@ -66,8 +66,8 @@ enum class AppDestination(
     DISCOVERED_INTERFACES("discovered_interfaces"),
     TCP_CLIENT_WIZARD(
         routePattern = "tcp_client_wizard?interfaceId={interfaceId}&host={host}&port={port}&name={name}" +
-            "&ifacNetname={ifacNetname}&ifacNetkey={ifacNetkey}",
-        sampleRoute = "tcp_client_wizard?interfaceId=-1&host=&port=0&name=&ifacNetname=&ifacNetkey=",
+            "&ifacNetname={ifacNetname}&ifacNetkey={ifacNetkey}&fromOnboarding={fromOnboarding}",
+        sampleRoute = "tcp_client_wizard?interfaceId=-1&host=&port=0&name=&ifacNetname=&ifacNetkey=&fromOnboarding=false",
         completionContract = CompletionContract.SHOW_RESULT,
         completionTargetRoute = "interface_management",
     ),
@@ -75,10 +75,10 @@ enum class AppDestination(
         routePattern = "rnode_wizard?interfaceId={interfaceId}&repairPairing={repairPairing}&connectionType={connectionType}" +
             "&transportMode={transportMode}&usbDeviceId={usbDeviceId}&usbVendorId={usbVendorId}" +
             "&usbProductId={usbProductId}&usbDeviceName={usbDeviceName}&loraFrequency={loraFrequency}" +
-            "&loraBandwidth={loraBandwidth}&loraSf={loraSf}&loraCr={loraCr}",
+            "&loraBandwidth={loraBandwidth}&loraSf={loraSf}&loraCr={loraCr}&fromOnboarding={fromOnboarding}",
         sampleRoute = "rnode_wizard?interfaceId=-1&repairPairing=false&connectionType=&transportMode=false&usbDeviceId=-1" +
             "&usbVendorId=-1&usbProductId=-1&usbDeviceName=&loraFrequency=-1" +
-            "&loraBandwidth=-1&loraSf=-1&loraCr=-1",
+            "&loraBandwidth=-1&loraSf=-1&loraCr=-1&fromOnboarding=false",
         completionContract = CompletionContract.SHOW_RESULT,
         completionTargetRoute = "interface_management",
         externalIdentityArguments = mapOf("usbDeviceId" to -1),

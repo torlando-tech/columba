@@ -3,6 +3,7 @@ package network.columba.app.navigation
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
@@ -13,12 +14,16 @@ import androidx.paging.compose.collectAsLazyPagingItems
 import network.columba.app.Screen
 import network.columba.app.ui.screens.AnnounceStreamContent
 import network.columba.app.ui.screens.ContactsScreen
+import network.columba.app.ui.screens.ContactsTab
 import network.columba.app.viewmodel.AnnounceRowEdit
 import network.columba.app.viewmodel.AnnounceStreamViewModel
 import network.columba.app.viewmodel.ContactsViewModel
 import network.columba.app.viewmodel.MapViewModel
 import network.columba.app.viewmodel.SharedImageViewModel
 import network.columba.app.viewmodel.SharedTextViewModel
+
+/** One-shot navigation request consumed by [ContactsBinding]. */
+internal const val OPEN_NETWORK_TAB_KEY = "open_network_tab"
 
 /**
  * :app-resident binding for the Contacts tab destination: collects the
@@ -59,7 +64,16 @@ internal fun ContactsBinding(
     val announceWindowRefreshPending by announceViewModel.windowRefreshPending.collectAsStateWithLifecycle()
     val announceRowEdits by announceViewModel.rowEdits.collectAsStateWithLifecycle()
 
+    val contactsEntry = navController.currentBackStackEntry
+    val openNetworkTab = contactsEntry?.savedStateHandle?.get<Boolean>(OPEN_NETWORK_TAB_KEY) == true
+    LaunchedEffect(contactsEntry, openNetworkTab) {
+        if (openNetworkTab) {
+            contactsEntry?.savedStateHandle?.remove<Boolean>(OPEN_NETWORK_TAB_KEY)
+        }
+    }
+
     ContactsScreen(
+        requestedTab = if (openNetworkTab) ContactsTab.NETWORK else null,
         onContactClick = { destinationHash, displayName ->
             val encodedHash = Uri.encode(destinationHash)
             navController.navigate("announce_detail/$encodedHash")

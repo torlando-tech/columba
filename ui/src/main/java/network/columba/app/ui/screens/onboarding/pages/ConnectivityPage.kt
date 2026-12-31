@@ -36,6 +36,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import network.columba.app.data.model.TcpCommunityServers
 import network.columba.app.ui.R
 import network.columba.app.ui.screens.onboarding.OnboardingInterfaceType
 
@@ -124,6 +125,14 @@ fun ConnectivityPage(
             isSelected = selectedInterfaces.contains(OnboardingInterfaceType.TCP),
             onClick = { onInterfaceToggle(OnboardingInterfaceType.TCP) },
             icon = Icons.Default.Language,
+            statusText =
+                if (OnboardingInterfaceType.TCP in selectedInterfaces) {
+                    TcpCommunityServers.servers.firstOrNull()?.let {
+                        stringResource(R.string.onboarding_server_choice, "${it.host}:${it.port}")
+                    }
+                } else {
+                    null
+                },
         )
 
         Spacer(modifier = Modifier.height(12.dp))

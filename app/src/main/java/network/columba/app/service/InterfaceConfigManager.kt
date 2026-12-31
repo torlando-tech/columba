@@ -8,14 +8,17 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -157,13 +160,35 @@ class InterfaceConfigManager
         suspend fun applyInterfaceChanges(
             onServiceReady: (() -> Unit)? = null,
             onAppliedConfig: ((count: Int, mode: String?) -> Unit)? = null,
+        ): Result<Unit> = runExplicitApply(onServiceReady, onAppliedConfig)
+
+        /**
+         * Let onboarding continue after initialization and snapshot persistence.
+         * Restoration stays under the same apply lock and survives navigation to Chats.
+         */
+        suspend fun applyForOnboarding(): Result<Unit> {
+            val ready = CompletableDeferred<Result<Unit>>()
+            val apply = applicationScope.async {
+                runExplicitApply(null, null, ready)
+            }
+            return select {
+                ready.onAwait { it }
+                // Failures before readiness must also release the caller.
+                apply.onAwait { it }
+            }
+        }
+
+        private suspend fun runExplicitApply(
+            onServiceReady: (() -> Unit)?,
+            onAppliedConfig: ((count: Int, mode: String?) -> Unit)?,
+            ready: CompletableDeferred<Result<Unit>>? = null,
         ): Result<Unit> {
             pendingApplyRequests.incrementAndGet()
             var outcome: Result<Unit> =
                 Result.failure(IllegalStateException("Interface config apply did not complete"))
             try {
                 outcome = applyMutex.withLock {
-                    applyInterfaceChangesLocked(onServiceReady, onAppliedConfig)
+                    applyInterfaceChangesLocked(onServiceReady, onAppliedConfig, ready = ready)
                 }
             } finally {
                 pendingApplyRequests.decrementAndGet()
@@ -220,6 +245,7 @@ class InterfaceConfigManager
             onServiceReady: (() -> Unit)? = null,
             onAppliedConfig: ((count: Int, mode: String?) -> Unit)? = null,
             teardownGuard: TeardownGuard? = null,
+            ready: CompletableDeferred<Result<Unit>>? = null,
         ): Result<Unit> {
             // Apply flag lifecycle: set in Step 3, cleared HERE in finally. Keeping
             // the flag set across the whole apply (not just until initialize returns)
@@ -627,6 +653,7 @@ class InterfaceConfigManager
                     // already restored above; skip post-init bookkeeping.
                     return Result.success(Unit)
                 }
+                ready?.complete(snapshotFailure?.let { Result.failure(it) } ?: Result.success(Unit))
                 // Post-init bookkeeping (Steps 10-12) runs outside the timeout: by
                 // this point RNS is up and the user-facing apply has succeeded.
                 // Identity restoration on devices with thousands of stored peers

@@ -14,22 +14,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.core.app.ActivityOptionsCompat
-import network.columba.app.test.OnboardingScreenTestFixtures
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
+import network.columba.app.test.OnboardingScreenTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
-import androidx.compose.ui.Modifier
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -99,6 +99,20 @@ class OnboardingPagerScreenTest {
     ): Int = onboardingPages(crashReportingAvailable).indexOf(page)
 
     // ========== Test 1: Initial render shows welcome page (page 0) ==========
+
+    @Test
+    fun connectionPromptNamesBothServersAndRequiresConsent() {
+        val answers = mutableListOf<Boolean>()
+        composeRule.setContent {
+            ConnectionDialog(ConnectionPrompt("one.example:4242", "two.example:1234")) { answers.add(it) }
+        }
+        composeRule.onNodeWithText("one.example:4242", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("two.example:1234", substring = true).assertIsDisplayed()
+        assertTrue(answers.isEmpty())
+        composeRule.onNodeWithText("Continue").performClick()
+        composeRule.onNodeWithText("Try next server").performClick()
+        assertEquals(listOf(false, true), answers)
+    }
 
     @Test
     fun initialRender_showsWelcomePage() {
@@ -490,7 +504,10 @@ class OnboardingPagerScreenTest {
             var refreshCalled = false
             renderFixture(
                 crashReportingAvailable,
-                onCheckInitialBatteryState = { println("SCRATCH battery check"); initialCheckCalled = true },
+                onCheckInitialBatteryState = {
+                    println("SCRATCH battery check")
+                    initialCheckCalled = true
+                },
                 onRefreshPermissionState = { refreshCalled = true },
             )
             composeTestRule.waitForIdle()

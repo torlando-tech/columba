@@ -9,6 +9,10 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -16,15 +20,19 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import network.columba.app.R
 import network.columba.app.data.model.NotificationPrivacyLevel
+import network.columba.app.data.model.TcpCommunityServer
 import network.columba.app.data.model.TcpCommunityServers
 import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.notifications.NotificationHelper
 import network.columba.app.repository.InterfaceRepository
 import network.columba.app.repository.SettingsRepository
+import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.rns.api.model.InterfaceConfig
 import network.columba.app.service.InterfaceConfigManager
+import network.columba.app.ui.screens.onboarding.ConnectionPrompt
 import network.columba.app.ui.screens.onboarding.OnboardingInterfaceType
 import network.columba.app.ui.screens.onboarding.OnboardingState
 import network.columba.app.util.BatteryOptimizationManager
@@ -46,10 +54,35 @@ class OnboardingViewModel
         private val interfaceConfigManager: InterfaceConfigManager,
         private val crashReportManager: CrashReportManager,
         private val notificationHelper: NotificationHelper,
+        private val transportAdmin: RnsTransportAdmin,
     ) : ViewModel() {
         companion object {
             private const val TAG = "OnboardingViewModel"
             const val DEFAULT_DISPLAY_NAME = "Anonymous Peer"
+
+            /** Bounded set of distinct community servers tried before giving up. */
+            const val MAX_TCP_SERVER_ATTEMPTS = 3
+        }
+
+        /**
+         * Record that a community TCP server was attempted, so a failed first
+         * endpoint can be followed by the next distinct suitable server
+         * instead of retrying the same one.
+         */
+        fun recordTcpServerAttempt(host: String) {
+            _state.value = _state.value.copy(tcpAttemptedHosts = _state.value.tcpAttemptedHosts + host)
+        }
+
+        /**
+         * The next distinct community server not yet attempted, bounded to
+         * [MAX_TCP_SERVER_ATTEMPTS] distinct servers. Null when the bounded
+         * set is exhausted — the caller then continues offline with the
+         * other selected interfaces.
+         */
+        fun nextCommunityServer(): TcpCommunityServer? {
+            val attempted = _state.value.tcpAttemptedHosts
+            if (attempted.size >= MAX_TCP_SERVER_ATTEMPTS) return null
+            return TcpCommunityServers.servers.firstOrNull { it.host !in attempted }
         }
 
         private val _state = MutableStateFlow(OnboardingState())
@@ -297,9 +330,10 @@ class OnboardingViewModel
          * @param onComplete Callback invoked after successful completion
          */
         fun completeOnboarding(onComplete: () -> Unit) {
+            if (_state.value.isSaving || submitted) return
+            _state.value = _state.value.copy(isSaving = true, error = null, tcpAttemptedHosts = emptySet())
             viewModelScope.launch {
                 try {
-                    _state.value = _state.value.copy(isSaving = true, error = null)
                     var hasWarnings = false
 
                     val nameToSave =
@@ -323,10 +357,8 @@ class OnboardingViewModel
                     }
 
                     // Create selected interfaces
-                    val interfacesCreated = createSelectedInterfaces()
-                    if (!interfacesCreated) {
-                        hasWarnings = true
-                    }
+                    val setup = createSelectedInterfaces()
+                    if (!setup.success) hasWarnings = true
 
                     // Persist the message privacy choice. If onboarding is being re-run and
                     // the level got stricter, drop message notifications already in the
@@ -336,9 +368,6 @@ class OnboardingViewModel
                     if (privacyLevelLoaded) {
                         notificationHelper.setMessagePrivacyLevel(_state.value.notificationPrivacyLevel)
                     }
-
-                    // Mark onboarding as completed - this is critical and will throw if it fails
-                    settingsRepository.markOnboardingCompleted()
 
                     // Persist the crash-reporting opt-in choice. Writes the DataStore source
                     // of truth + the synchronous startup mirror, and activates reporting
@@ -350,63 +379,86 @@ class OnboardingViewModel
                     }
                     settingsRepository.markCrashReportingPromptSeen()
 
-                    // Restart service to apply changes. Flip UI to "done" at Step 9
-                    // (RNS ready) rather than after the full apply — on a fresh
-                    // install Step 10 (peer-restore) is empty so this is a no-op,
-                    // but if onboarding is being re-run on an existing install
-                    // (rare but possible via Settings > Reset Onboarding) Step 10
-                    // can run for minutes. Same fix pattern as the rest of the
-                    // applyInterfaceChanges callers in this branch.
-                    Log.d(TAG, "Restarting service to apply onboarding settings...")
-                    interfaceConfigManager
-                        .applyInterfaceChanges(
-                            onServiceReady = {
-                                Log.d(TAG, "Service ready (Step 9) - dismissing onboarding spinner")
-                                _state.value =
-                                    _state.value.copy(
-                                        isSaving = false,
-                                        hasCompletedOnboarding = true,
-                                    )
-                            },
-                        ).onSuccess {
-                            Log.d(TAG, "Service restart fully complete (Step 12)")
-                        }.onFailure { error ->
-                            Log.w(TAG, "Failed to restart service (settings saved but may need manual restart)", error)
-                            hasWarnings = true
-                            // Failure path: still unblock UI so user isn't stuck.
-                            _state.value =
-                                _state.value.copy(
-                                    isSaving = false,
-                                    hasCompletedOnboarding = true,
-                                )
-                        }
-
-                    if (hasWarnings) {
-                        Log.w(TAG, "Onboarding completed with warnings - some settings may need manual configuration")
-                    } else {
-                        Log.d(TAG, "Onboarding completed successfully")
-                    }
-
+                    applyOnboardingInterfaceChanges(setup, hasWarnings)
+                    settingsRepository.markOnboardingCompleted()
+                    submitted = true
+                    _state.value = _state.value.copy(isSaving = false, checkingEndpoint = null, hasCompletedOnboarding = true)
                     onComplete()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (e: Exception) {
                     Log.e(TAG, "Error completing onboarding", e)
                     _state.value =
                         _state.value.copy(
                             isSaving = false,
+                            checkingEndpoint = null,
                             error = e.toUiMessage(R.string.onboarding_save_failed),
                         )
                 }
             }
         }
 
-        /**
-         * Create or update interface configurations based on user selections.
-         * - Selected interfaces: create if missing, enable if exists
-         * - Unselected interfaces: disable if exists (preserve user config)
-         *
-         * @return true if all interfaces were created/updated successfully, false if any failed
-         */
-        private suspend fun createSelectedInterfaces(): Boolean {
+        private data class InterfaceSetup(
+            val success: Boolean,
+            val tcp: InterfaceConfig.TCPClient?,
+            // Only a row inserted by this submission can be replaced.
+            val createdTcpId: Long?,
+        )
+
+        // A prompt can outlive the activity that started setup. Deliver completion
+        // to the current binding even when the screen was recreated mid-check.
+        private var submitted = false
+        internal val completed = Channel<Boolean>(Channel.BUFFERED)
+        private val choices = ConnectionChoices(_state)
+
+        fun answerConnectionPrompt(tryNext: Boolean) {
+            choices.answer(tryNext)
+        }
+
+        private suspend fun applyOnboardingInterfaceChanges(
+            setup: InterfaceSetup,
+            hasWarnings: Boolean,
+        ) {
+            var tcp = setup.tcp
+            repeat(MAX_TCP_SERVER_ATTEMPTS) {
+                val endpoint = tcp?.let { config -> "${config.targetHost}:${config.targetPort}" }
+                _state.value = _state.value.copy(checkingEndpoint = endpoint)
+                val applied = interfaceConfigManager.applyForOnboarding()
+                if (applied.isFailure || hasWarnings) {
+                    // A restart or snapshot failure says nothing about the remote endpoint.
+                    choices.ask(ConnectionPrompt(null))
+                    return
+                }
+                val current = tcp ?: return
+                tcp = nextTcpAttempt(current, setup.createdTcpId) ?: return
+            }
+        }
+
+        private suspend fun nextTcpAttempt(
+            current: InterfaceConfig.TCPClient,
+            createdId: Long?,
+        ): InterfaceConfig.TCPClient? {
+            if (transportAdmin.awaitOnline(current.name)) return null
+            val next = createdId?.let { nextCommunityServer() }
+            val prompt =
+                ConnectionPrompt(
+                    "${current.targetHost}:${current.targetPort}",
+                    next?.let { "${it.host}:${it.port}" },
+                )
+            if (!choices.ask(prompt) || createdId == null || next == null) return null
+            val replacement = next.asTcpConfig()
+            return if (interfaceRepository.replaceOnboardingTcp(createdId, current, replacement)) {
+                recordTcpServerAttempt(next.host)
+                replacement
+            } else {
+                choices.ask(ConnectionPrompt(null))
+                null
+            }
+        }
+
+        private suspend fun createSelectedInterfaces(): InterfaceSetup {
+            var tcp: InterfaceConfig.TCPClient? = null
+            var createdTcpId: Long? = null
             var success = true
             val selectedInterfaces = _state.value.selectedInterfaces
 
@@ -434,49 +486,30 @@ class OnboardingViewModel
                     }
 
                     // Interface exists - update enabled state based on selection
+                    onboardingType == OnboardingInterfaceType.TCP && !isSelected -> {
+                        // The apply loads every enabled client. Keep addresses for later opt-in.
+                        existingEntities.filter { it.type == dbType && it.enabled }.forEach {
+                            interfaceRepository.toggleInterfaceEnabled(it.id, false)
+                        }
+                    }
                     existingEntity != null -> {
+                        if (onboardingType == OnboardingInterfaceType.TCP) {
+                            tcp = interfaceRepository.entityToConfig(existingEntity) as InterfaceConfig.TCPClient
+                        }
                         interfaceRepository.toggleInterfaceEnabled(existingEntity.id, isSelected)
                         Log.d(TAG, "$dbType ${if (isSelected) "enabled" else "disabled"}")
                     }
 
                     // Interface doesn't exist and is selected - create it
                     isSelected -> {
-                        val config =
-                            when (onboardingType) {
-                                OnboardingInterfaceType.AUTO ->
-                                    InterfaceConfig.AutoInterface(
-                                        name = "Local WiFi",
-                                        enabled = true,
-                                    )
-                                OnboardingInterfaceType.BLE ->
-                                    InterfaceConfig.AndroidBLE(
-                                        name = "Bluetooth LE",
-                                        enabled = true,
-                                    )
-                                OnboardingInterfaceType.TCP -> {
-                                    val defaultServer = TcpCommunityServers.servers.firstOrNull()
-                                    if (defaultServer != null) {
-                                        InterfaceConfig.TCPClient(
-                                            name = defaultServer.name,
-                                            enabled = true,
-                                            targetHost = defaultServer.host,
-                                            targetPort = defaultServer.port,
-                                        )
-                                    } else {
-                                        Log.w(TAG, "No default TCP server available")
-                                        null
-                                    }
-                                }
-                                OnboardingInterfaceType.RNODE -> null
-                            }
-                        config?.let {
-                            try {
-                                interfaceRepository.insertInterface(it)
-                                Log.d(TAG, "Created interface: ${it.name}")
-                            } catch (e: Exception) {
-                                Log.e(TAG, "Failed to create interface: ${it.name}", e)
-                                success = false
-                            }
+                        val config = onboardingType.defaultConfig { nextCommunityServer() } ?: continue
+                        val id = interfaceRepository.insertForOnboarding(config)
+                        if (id == null) {
+                            success = false
+                        } else if (config is InterfaceConfig.TCPClient) {
+                            tcp = config
+                            createdTcpId = id
+                            recordTcpServerAttempt(config.targetHost)
                         }
                     }
 
@@ -486,7 +519,7 @@ class OnboardingViewModel
                     }
                 }
             }
-            return success
+            return InterfaceSetup(success, tcp, createdTcpId)
         }
 
         /**
@@ -499,10 +532,10 @@ class OnboardingViewModel
          * @param onComplete Callback invoked after skipping
          */
         fun skipOnboarding(onComplete: () -> Unit) {
+            if (_state.value.isSaving || submitted) return
+            _state.value = _state.value.copy(isSaving = true)
             viewModelScope.launch {
                 try {
-                    _state.value = _state.value.copy(isSaving = true)
-
                     // Set default display name
                     val activeIdentity = identityRepository.getActiveIdentitySync()
                     if (activeIdentity != null) {
@@ -538,6 +571,7 @@ class OnboardingViewModel
 
                     // Mark onboarding as completed
                     settingsRepository.markOnboardingCompleted()
+                    submitted = true
 
                     // Navigate immediately - user sees loading state on Chats screen
                     _state.value =
@@ -572,8 +606,69 @@ class OnboardingViewModel
                 }
             }
         }
-
-        // Legacy method for backwards compatibility with old WelcomeScreen
-        @Deprecated("Use updateDisplayName instead", ReplaceWith("updateDisplayName(name)"))
-        fun updateDisplayNameInput(name: String) = updateDisplayName(name)
     }
+
+// Python reconnects in the background after a failed initial connection.
+// Allow a slow connection to come online before offering a different host.
+private suspend fun RnsTransportAdmin.awaitOnline(name: String): Boolean =
+    withTimeoutOrNull(10_000L) {
+        repeat(5) { attempt ->
+            if (attempt > 0) delay(1_500L)
+            try {
+                if (getInterfaceStats(name)?.get("online") == true) return@withTimeoutOrNull true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                Log.w("OnboardingViewModel", "Could not read TCP status", e)
+            }
+        }
+        false
+    } ?: false
+
+private fun TcpCommunityServer.asTcpConfig() =
+    InterfaceConfig.TCPClient(
+        name = name,
+        targetHost = host,
+        targetPort = port,
+        bootstrapOnly = isBootstrap,
+    )
+
+private fun OnboardingInterfaceType.defaultConfig(server: () -> TcpCommunityServer?): InterfaceConfig? =
+    when (this) {
+        OnboardingInterfaceType.AUTO -> InterfaceConfig.AutoInterface(name = "Local WiFi", enabled = true)
+        OnboardingInterfaceType.BLE -> InterfaceConfig.AndroidBLE(name = "Bluetooth LE", enabled = true)
+        OnboardingInterfaceType.TCP -> server()?.asTcpConfig()
+        OnboardingInterfaceType.RNODE -> null
+    }
+
+private suspend fun InterfaceRepository.insertForOnboarding(config: InterfaceConfig): Long? =
+    try {
+        insertInterface(config)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (e: Exception) {
+        Log.e("OnboardingViewModel", "Failed to create interface: ${config.name}", e)
+        null
+    }
+
+private class ConnectionChoices(
+    private val state: MutableStateFlow<OnboardingState>,
+) {
+    private var pending: CompletableDeferred<Boolean>? = null
+
+    fun answer(tryNext: Boolean) {
+        pending?.complete(tryNext)
+    }
+
+    suspend fun ask(prompt: ConnectionPrompt): Boolean {
+        val choice = CompletableDeferred<Boolean>()
+        pending = choice
+        state.value = state.value.copy(connectionPrompt = prompt, checkingEndpoint = null)
+        return try {
+            choice.await()
+        } finally {
+            pending = null
+            state.value = state.value.copy(connectionPrompt = null)
+        }
+    }
+}

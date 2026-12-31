@@ -111,21 +111,7 @@ abstract class InterfaceDatabase : RoomDatabase() {
                 ),
             )
 
-            // Insert Beleth RNS Hub as bootstrap server
-            db.execSQL(
-                """
-                INSERT INTO interfaces (name, type, enabled, configJson, displayOrder)
-                VALUES (?, ?, ?, ?, ?)
-            """,
-                arrayOf<Any>(
-                    "Beleth RNS Hub",
-                    "TCPClient",
-                    // enabled=true
-                    1,
-                    """{"target_host":"rns.beleth.net","target_port":4242,"kiss_framing":false,"mode":"full","bootstrap_only":true}""",
-                    2,
-                ),
-            )
+            // Community TCP is opt-in. Onboarding creates it only after the user selects Internet.
         }
 
         /**
@@ -189,7 +175,7 @@ abstract class InterfaceDatabase : RoomDatabase() {
 
         /**
          * Create default interface configurations.
-         * Creates AutoInterface, AndroidBLE, and TCPClient interfaces by default.
+         * Creates AutoInterface and AndroidBLE interfaces by default.
          */
         private suspend fun createDefaultInterface(interfaceDao: InterfaceDao) {
             val defaultAutoInterface =
@@ -224,27 +210,8 @@ abstract class InterfaceDatabase : RoomDatabase() {
                     displayOrder = 1,
                 )
 
-            val belethServerInterface =
-                InterfaceEntity(
-                    name = "Beleth RNS Hub",
-                    type = "TCPClient",
-                    enabled = true,
-                    configJson =
-                        """
-                        {
-                            "target_host": "rns.beleth.net",
-                            "target_port": 4242,
-                            "kiss_framing": false,
-                            "mode": "full",
-                            "bootstrap_only": true
-                        }
-                        """.trimIndent(),
-                    displayOrder = 2,
-                )
-
             interfaceDao.insertInterface(defaultAutoInterface)
             interfaceDao.insertInterface(defaultBleInterface)
-            interfaceDao.insertInterface(belethServerInterface)
         }
 
         /**

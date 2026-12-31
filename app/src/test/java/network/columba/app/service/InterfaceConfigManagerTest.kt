@@ -589,6 +589,45 @@ class InterfaceConfigManagerTest {
     // ========== Bulk Restore Tests ==========
 
     @Test
+    fun `onboarding returns after snapshot while peer restoration remains serialized`() =
+        runTest {
+            val core = RestoringRnsCore()
+            val manager = managerWithRestoringCore(core, IdentityRestorationPolicy("python"))
+            val restoreStarted = CompletableDeferred<Unit>()
+            val releaseRestore = CompletableDeferred<Unit>()
+            coEvery { conversationRepository.getPeerIdentitiesBatch(any(), any()) } coAnswers {
+                restoreStarted.complete(Unit)
+                releaseRestore.await()
+                emptyList()
+            }
+            val ready = async { manager.applyForOnboarding() }
+            restoreStarted.await()
+            runCurrent()
+            verify { ReticulumConfigSnapshot.write(any(), any(), any()) }
+            assertTrue(ready.isCompleted)
+            assertTrue(ready.await().isSuccess)
+            verify(exactly = 0) { messageCollector.startCollecting() }
+
+            val next = async { manager.applyInterfaceChanges() }
+            runCurrent()
+            assertEquals(1, core.initializeCalls)
+            assertFalse(next.isCompleted)
+            releaseRestore.complete(Unit)
+            assertTrue(next.await().isSuccess)
+            verify(exactly = 2) { messageCollector.startCollecting() }
+        }
+
+    @Test
+    fun `onboarding reports initialization and snapshot failures`() =
+        runTest {
+            every { ReticulumConfigSnapshot.write(any(), any(), any()) } returns false
+            assertTrue(manager.applyForOnboarding().isFailure)
+            coEvery { rnsCore.initialize(any()) } returns Result.failure(IllegalStateException("init"))
+            assertTrue(manager.applyForOnboarding().isFailure)
+            verify(exactly = 1) { ReticulumConfigSnapshot.write(any(), any(), any()) }
+        }
+
+    @Test
     fun `applyInterfaceChanges - python policy consumes peer page and skips announce batch`() =
         runTest {
             val core = RestoringRnsCore()

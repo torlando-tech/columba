@@ -1,0 +1,37 @@
+# Empty Text tab with address exchange and discovery actions
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   IsTraversalGroup = 'true'
+   Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
+   VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=29.0, reverseScrolling=false)'
+   Actions = [ScrollBy, ScrollByOffset]
+    |-Node
+    | Text = '[Start your first chat]'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node
+    | Text = '[Exchange addresses with someone you know.]'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node
+      IsContainer = 'true'
+      Shape = 'RoundedCornerShape(topStart = CornerSize(size = 16.0.dp), topEnd = CornerSize(size = 16.0.dp), bottomEnd = CornerSize(size = 16.0.dp), bottomStart = CornerSize(size = 16.0.dp))'
+       |-Node
+       | Focused = 'false'
+       | Text = '[Scan their QR code]'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+       | MergeDescendants = 'true'
+       |-Node
+       | Focused = 'false'
+       | Text = '[Enter an address]'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+       | MergeDescendants = 'true'
+       |-Node
+       | Focused = 'false'
+       | Text = '[Share my address]'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+       | MergeDescendants = 'true'
+       |-Node
+         Focused = 'false'
+         Text = '[Explore the network]'
+         Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+         MergeDescendants = 'true'

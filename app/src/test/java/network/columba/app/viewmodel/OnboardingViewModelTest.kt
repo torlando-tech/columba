@@ -25,6 +25,7 @@ import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.notifications.NotificationHelper
 import network.columba.app.repository.InterfaceRepository
 import network.columba.app.repository.SettingsRepository
+import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.rns.api.model.InterfaceConfig
 import network.columba.app.service.InterfaceConfigManager
 import network.columba.app.ui.screens.onboarding.OnboardingInterfaceType
@@ -52,6 +53,7 @@ class OnboardingViewModelTest {
     private lateinit var mockInterfaceConfigManager: InterfaceConfigManager
     private lateinit var mockCrashReportManager: network.columba.app.util.CrashReportManager
     private lateinit var mockNotificationHelper: NotificationHelper
+    private val transportAdmin = mockk<RnsTransportAdmin>()
     private val testDispatcher = StandardTestDispatcher()
 
     @Before
@@ -84,13 +86,10 @@ class OnboardingViewModelTest {
         coEvery { mockInterfaceRepository.toggleInterfaceEnabled(any(), any()) } just Runs
         coEvery { mockInterfaceRepository.insertInterface(any()) } returns 1L
 
-        // Default stubs for InterfaceConfigManager. The new signature takes
-        // an `onServiceReady` callback the VM relies on to set
-        // hasCompletedOnboarding/dismiss the spinner — invoke it from the stub.
-        coEvery { mockInterfaceConfigManager.applyInterfaceChanges(any(), any()) } answers {
-            firstArg<() -> Unit>().invoke()
-            Result.success(Unit)
-        }
+        coEvery { mockInterfaceConfigManager.applyInterfaceChanges() } returns Result.success(Unit)
+        coEvery { mockInterfaceConfigManager.applyForOnboarding() } returns Result.success(Unit)
+        coEvery { transportAdmin.getInterfaceStats(any()) } returns mapOf("online" to true)
+        coEvery { mockInterfaceRepository.replaceOnboardingTcp(any(), any(), any()) } returns true
     }
 
     @After
@@ -107,6 +106,7 @@ class OnboardingViewModelTest {
             mockInterfaceConfigManager,
             mockCrashReportManager,
             mockNotificationHelper,
+            transportAdmin,
         )
 
     private fun createTestIdentity(
@@ -521,7 +521,7 @@ class OnboardingViewModelTest {
     @Test
     fun `skipOnboarding persists the message privacy level`() =
         runTest {
-            coEvery { mockInterfaceConfigManager.applyInterfaceChanges() } returns Result.success(Unit)
+            coEvery { mockInterfaceConfigManager.applyForOnboarding() } returns Result.success(Unit)
             val requestedLevel = slot<NotificationPrivacyLevel>()
             coEvery { mockNotificationHelper.setMessagePrivacyLevel(capture(requestedLevel)) } just Runs
             val viewModel = createViewModel()
@@ -582,7 +582,7 @@ class OnboardingViewModelTest {
             advanceUntilIdle()
 
             assertTrue("Callback should be called on completion", callbackCalled)
-            coVerify { mockInterfaceConfigManager.applyInterfaceChanges(any(), any()) }
+            coVerify { mockInterfaceConfigManager.applyForOnboarding() }
         }
 
     @Test
@@ -670,6 +670,35 @@ class OnboardingViewModelTest {
             // Then: AutoInterface should be created
             assertTrue("Callback should be called on completion", callbackCalled)
             coVerify { mockInterfaceRepository.insertInterface(match { it is InterfaceConfig.AutoInterface }) }
+        }
+
+    @Test
+    fun `unchecked Internet disables all enabled saved TCP clients without replacing them`() =
+        runTest {
+            val saved =
+                listOf(
+                    createInterfaceEntity(10, "TCPClient", "Home"),
+                    createInterfaceEntity(11, "TCPClient", "Work"),
+                    createInterfaceEntity(12, "TCPClient", "Disabled", enabled = false),
+                )
+            every { mockInterfaceRepository.allInterfaceEntities } returns MutableStateFlow(saved)
+            val vm = createViewModel()
+            advanceUntilIdle()
+
+            var completions = 0
+            vm.completeOnboarding { completions++ }
+            advanceUntilIdle()
+            vm.completeOnboarding { completions++ }
+            vm.skipOnboarding { completions++ }
+            advanceUntilIdle()
+
+            assertEquals(1, completions)
+            coVerify(exactly = 1) { mockInterfaceRepository.toggleInterfaceEnabled(10, false) }
+            coVerify(exactly = 1) { mockInterfaceRepository.toggleInterfaceEnabled(11, false) }
+            coVerify(exactly = 0) { mockInterfaceRepository.toggleInterfaceEnabled(12, any()) }
+            coVerify(exactly = 0) { mockInterfaceRepository.replaceOnboardingTcp(any(), any(), any()) }
+            coVerify(exactly = 0) { transportAdmin.getInterfaceStats(any()) }
+            coVerify(exactly = 1) { mockInterfaceConfigManager.applyForOnboarding() }
         }
 
     @Test
@@ -909,5 +938,147 @@ class OnboardingViewModelTest {
                 val finalState = awaitItem()
                 assertFalse(finalState.isSaving)
             }
+        }
+
+    @Test
+    fun `offline after successful apply offers a second host and blocks duplicate completion`() =
+        runTest {
+            coEvery { transportAdmin.getInterfaceStats("rns.kin.earth") } returns mapOf("online" to false)
+            val vm = createViewModel()
+            advanceUntilIdle()
+            vm.toggleInterface(OnboardingInterfaceType.TCP)
+            var completions = 0
+            vm.completeOnboarding { completions++ }
+            vm.completeOnboarding { completions++ }
+            advanceUntilIdle()
+            assertTrue(vm.state.value.isSaving)
+            assertEquals(
+                "rmap.world:4242",
+                vm.state.value.connectionPrompt
+                    ?.alternative,
+            )
+            assertEquals(0, completions)
+            coVerify(exactly = 0) { mockSettingsRepository.markOnboardingCompleted() }
+            coVerify(exactly = 0) { mockInterfaceRepository.replaceOnboardingTcp(any(), any(), any()) }
+            vm.completeOnboarding { completions++ }
+            vm.answerConnectionPrompt(true)
+            advanceUntilIdle()
+            coVerify(exactly = 1) {
+                mockInterfaceRepository.replaceOnboardingTcp(
+                    1L,
+                    match { it.targetHost == "rns.kin.earth" },
+                    match { it.targetHost == "rmap.world" },
+                )
+            }
+            coVerify(exactly = 2) { mockInterfaceConfigManager.applyForOnboarding() }
+            coVerify { transportAdmin.getInterfaceStats("rmap.world") }
+            assertFalse(vm.state.value.isSaving)
+            assertEquals(1, completions)
+        }
+
+    @Test
+    fun `no more than three hosts even when all are offline`() =
+        runTest {
+            coEvery { transportAdmin.getInterfaceStats(any()) } returns null
+            val vm = createViewModel()
+            advanceUntilIdle()
+            vm.toggleInterface(OnboardingInterfaceType.TCP)
+            vm.completeOnboarding {}
+            advanceUntilIdle()
+            repeat(2) {
+                assertTrue(
+                    vm.state.value.connectionPrompt
+                        ?.alternative != null,
+                )
+                vm.answerConnectionPrompt(true)
+                advanceUntilIdle()
+            }
+            assertEquals(3, vm.state.value.tcpAttemptedHosts.size)
+            assertNull(
+                vm.state.value.connectionPrompt
+                    ?.alternative,
+            )
+            vm.answerConnectionPrompt(false)
+            advanceUntilIdle()
+            coVerify(exactly = 3) { mockInterfaceConfigManager.applyForOnboarding() }
+            assertTrue(vm.state.value.hasCompletedOnboarding)
+        }
+
+    @Test
+    fun `apply failure never rotates the server`() =
+        runTest {
+            coEvery { mockInterfaceConfigManager.applyForOnboarding() } returns Result.failure(IllegalStateException("snapshot"))
+            val vm = createViewModel()
+            advanceUntilIdle()
+            vm.toggleInterface(OnboardingInterfaceType.TCP)
+            vm.completeOnboarding {}
+            advanceUntilIdle()
+            assertTrue(vm.state.value.connectionPrompt != null)
+            assertNull(
+                vm.state.value.connectionPrompt
+                    ?.alternative,
+            )
+            vm.answerConnectionPrompt(false)
+            advanceUntilIdle()
+            coVerify(exactly = 1) { mockInterfaceConfigManager.applyForOnboarding() }
+            coVerify(exactly = 0) { mockInterfaceRepository.replaceOnboardingTcp(any(), any(), any()) }
+            assertTrue(vm.state.value.hasCompletedOnboarding)
+        }
+
+    @Test
+    fun `existing community hostname with custom port never participates in fallback`() =
+        runTest {
+            val saved = createInterfaceEntity(42, "TCPClient", "Home relay")
+            every { mockInterfaceRepository.allInterfaceEntities } returns MutableStateFlow(listOf(saved))
+            every { mockInterfaceRepository.entityToConfig(saved) } returns
+                InterfaceConfig.TCPClient(name = "Home relay", targetHost = "rns.kin.earth", targetPort = 12345)
+            coEvery { transportAdmin.getInterfaceStats("Home relay") } returns mapOf("online" to false)
+            val vm = createViewModel()
+            advanceUntilIdle()
+            vm.toggleInterface(OnboardingInterfaceType.TCP)
+            vm.completeOnboarding {}
+            advanceUntilIdle()
+            assertEquals(
+                "rns.kin.earth:12345",
+                vm.state.value.connectionPrompt
+                    ?.endpoint,
+            )
+            assertNull(
+                vm.state.value.connectionPrompt
+                    ?.alternative,
+            )
+            vm.answerConnectionPrompt(true)
+            advanceUntilIdle()
+            coVerify(exactly = 0) { mockInterfaceRepository.replaceOnboardingTcp(any(), any(), any()) }
+            coVerify(exactly = 1) { mockInterfaceConfigManager.applyForOnboarding() }
+        }
+
+    // ========== TCP community server fallback (first-message plan §2) ==========
+
+    @Test
+    fun `nextCommunityServer returns first server initially`() =
+        runTest {
+            val viewModel = createViewModel()
+            assertEquals("rns.kin.earth", viewModel.nextCommunityServer()?.host)
+        }
+
+    @Test
+    fun `nextCommunityServer advances to next distinct server after attempt`() =
+        runTest {
+            val viewModel = createViewModel()
+            viewModel.recordTcpServerAttempt("rns.kin.earth")
+            assertEquals("rmap.world", viewModel.nextCommunityServer()?.host)
+            viewModel.recordTcpServerAttempt("rmap.world")
+            assertEquals("193.193.182.147", viewModel.nextCommunityServer()?.host)
+        }
+
+    @Test
+    fun `nextCommunityServer returns null after bounded attempts`() =
+        runTest {
+            val viewModel = createViewModel()
+            repeat(OnboardingViewModel.MAX_TCP_SERVER_ATTEMPTS) {
+                viewModel.nextCommunityServer()?.let { viewModel.recordTcpServerAttempt(it.host) }
+            }
+            assertEquals(null, viewModel.nextCommunityServer())
         }
 }

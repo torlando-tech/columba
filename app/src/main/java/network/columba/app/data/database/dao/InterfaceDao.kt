@@ -5,9 +5,9 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
-import network.columba.app.data.database.entity.InterfaceEntity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import network.columba.app.data.database.entity.InterfaceEntity
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -58,6 +58,22 @@ interface InterfaceDao {
      */
     @Update
     suspend fun updateInterface(interfaceEntity: InterfaceEntity): Int
+
+    /** Do not replace an onboarding row that was disabled or edited during the connection check. */
+    @Query(
+        """
+        UPDATE interfaces SET name = :newName, configJson = :newConfig
+        WHERE id = :id AND type = 'TCPClient' AND enabled = 1
+            AND name = :expectedName AND configJson = :expectedConfig
+        """,
+    )
+    suspend fun replaceOnboardingTcp(
+        id: Long,
+        expectedName: String,
+        expectedConfig: String,
+        newName: String,
+        newConfig: String,
+    ): Int
 
     /**
      * Delete an interface by ID.

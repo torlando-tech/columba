@@ -8,8 +8,8 @@ import network.columba.app.data.database.entity.InterfaceEntity
 import network.columba.app.rns.api.model.InterfaceConfig
 import network.columba.app.rns.api.model.NetworkRestriction
 import network.columba.app.rns.api.model.toJsonString
-import network.columba.app.util.validation.InputValidator
 import network.columba.app.ui.util.validation.ValidationConstants
+import network.columba.app.util.validation.InputValidator
 import network.columba.app.util.validation.ValidationResult
 import org.json.JSONException
 import org.json.JSONObject
@@ -112,6 +112,19 @@ class InterfaceRepository
             val entity = configToEntity(config)
             return interfaceDao.insertInterface(entity)
         }
+
+        suspend fun replaceOnboardingTcp(
+            id: Long,
+            expected: InterfaceConfig.TCPClient,
+            replacement: InterfaceConfig.TCPClient,
+        ): Boolean =
+            interfaceDao.replaceOnboardingTcp(
+                id,
+                expected.name,
+                expected.toJsonString(),
+                replacement.name,
+                replacement.toJsonString(),
+            ) == 1
 
         /**
          * Update an existing interface configuration.

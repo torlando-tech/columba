@@ -716,6 +716,29 @@ class SettingsRepository
                 }.distinctUntilChanged()
 
         /**
+         * Flow tracking whether the first-chat guidance panel on Chats has been
+         * dismissed for [identityHash]. Each identity has an independent first-use
+         * state, keyed by its stable identity hash.
+         */
+        fun firstChatPanelDismissedFlow(identityHash: String): Flow<Boolean> {
+            val dismissedKey = booleanPreferencesKey("first_chat_panel_dismissed_$identityHash")
+            return context.dataStore.data
+                .map { preferences -> preferences[dismissedKey] ?: false }
+                .distinctUntilChanged()
+        }
+
+        /**
+         * Mark the first-chat panel as used/dismissed for [identityHash]. Called
+         * when the user takes any first-chat action or starts a conversation.
+         */
+        suspend fun markFirstChatPanelDismissed(identityHash: String) {
+            val dismissedKey = booleanPreferencesKey("first_chat_panel_dismissed_$identityHash")
+            context.dataStore.edit { preferences ->
+                preferences[dismissedKey] = true
+            }
+        }
+
+        /**
          * Mark that the user has completed onboarding.
          * This prevents showing the welcome screen on subsequent launches.
          */

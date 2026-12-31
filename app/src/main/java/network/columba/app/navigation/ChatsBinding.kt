@@ -51,6 +51,7 @@ internal fun ChatsBinding(
     val isTransportEnabled by chatsViewModel.isTransportEnabled.collectAsStateWithLifecycle()
     val threadsEnabled by chatsViewModel.threadsEnabled.collectAsStateWithLifecycle()
     val expandedCards by chatsViewModel.expandedCards.collectAsStateWithLifecycle()
+    val firstChatIdentity by chatsViewModel.firstChatIdentity.collectAsStateWithLifecycle(initialValue = null)
     val pendingSharedText by sharedTextViewModel.sharedText.collectAsStateWithLifecycle()
     val pendingSharedImages by sharedImageViewModel.sharedImages.collectAsStateWithLifecycle()
 
@@ -102,6 +103,27 @@ internal fun ChatsBinding(
         },
         onNewMessageClick = {
             navController.navigate("new_message")
+        },
+        showFirstChatPanel = firstChatIdentity != null,
+        onFirstChatPanelAction = {
+            firstChatIdentity?.let { hash ->
+                chatsViewModel.dismissFirstChatPanel(hash)
+            }
+        },
+        onExploreNetwork = {
+            navController.navigate(Screen.Contacts.route) {
+                popUpTo(navController.graph.startDestinationId) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+            // Use the destination's SavedStateHandle as a one-shot tab request;
+            // ContactsBinding consumes it and selects the Network tab explicitly.
+            val contactsEntry = navController.currentBackStackEntry
+            if (contactsEntry?.destination?.route == Screen.Contacts.route) {
+                contactsEntry.savedStateHandle.set(OPEN_NETWORK_TAB_KEY, true)
+            }
         },
         voiceOnly = voiceOnly,
         chatsState = chatsState,

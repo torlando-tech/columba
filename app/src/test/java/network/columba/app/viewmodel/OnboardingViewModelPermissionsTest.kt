@@ -109,6 +109,7 @@ class OnboardingViewModelPermissionsTest {
             mockInterfaceConfigManager,
             mockCrashReportManager,
             mockNotificationHelper,
+            mockk(),
         )
 
     private fun stubBlePermissionsAllGranted() {

@@ -30,6 +30,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -172,6 +173,25 @@ class ChatsViewModel
                     started = SharingStarted.WhileSubscribed(5000L),
                     initialValue = false,
                 )
+
+        /** Resolve the saved identity even when the service cannot load its runtime identity. */
+        val firstChatIdentity: Flow<String?> =
+            callHistoryRepository.observeActiveIdentityHash().flatMapLatest { hash ->
+                if (hash == null) {
+                    flowOf(null)
+                } else {
+                    settingsRepository.firstChatPanelDismissedFlow(hash)
+                        .map { dismissed -> hash.takeUnless { dismissed } }
+                        .onStart { emit(null) }
+                }
+            }
+
+        /** Mark the first-chat panel as used for [identityHash]. */
+        fun dismissFirstChatPanel(identityHash: String) {
+            viewModelScope.launch {
+                settingsRepository.markFirstChatPanelDismissed(identityHash)
+            }
+        }
 
         /** Peer hashes whose card is expanded (per-card local preference). */
         val expandedCards: StateFlow<Set<String>> =

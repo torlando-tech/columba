@@ -138,6 +138,7 @@ fun ContactsScreen(
     onNavigateToQrScanner: () -> Unit = {},
     pendingDeepLinkContact: String? = null,
     onDeepLinkContactProcessed: () -> Unit = {},
+    requestedTab: ContactsTab? = null,
     onNavigateToConversation: (destinationHash: String) -> Unit = {},
     onStartChat: (destinationHash: String, peerName: String) -> Unit = { _, _ -> },
     // Precomputed state: the ViewModels stay :app-resident and are collected at
@@ -196,6 +197,12 @@ fun ContactsScreen(
     // Tab selection state - use rememberSaveable to preserve across navigation
     var selectedTab by androidx.compose.runtime.saveable
         .rememberSaveable { mutableStateOf(ContactsTab.MY_CONTACTS) }
+
+    // A navigation request overrides a restored tab exactly once. The binding
+    // clears the request so subsequent user tab changes are not reset.
+    LaunchedEffect(requestedTab) {
+        requestedTab?.let { selectedTab = it }
+    }
 
     // Network tab state
     var showNetworkOverflowMenu by remember { mutableStateOf(false) }

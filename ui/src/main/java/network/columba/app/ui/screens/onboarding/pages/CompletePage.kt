@@ -53,6 +53,7 @@ fun CompletePage(
     isSaving: Boolean,
     onStartMessaging: () -> Unit,
     modifier: Modifier = Modifier,
+    checkingEndpoint: String? = null,
     @Suppress("UnusedParameter")
     identityHash: String? = null,
     @Suppress("UnusedParameter")
@@ -192,6 +193,15 @@ fun CompletePage(
         )
 
         Spacer(modifier = Modifier.weight(1f))
+
+        if (checkingEndpoint != null) {
+            Text(
+                stringResource(R.string.onboarding_checking_server, checkingEndpoint),
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+        }
 
         // Start messaging button (or Configure LoRa Radio if LoRa is selected)
         Button(

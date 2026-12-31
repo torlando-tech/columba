@@ -14,10 +14,10 @@ import io.sentry.SentryEnvelopeHeader
 import io.sentry.SentryEnvelopeItem
 import io.sentry.SentryEvent
 import io.sentry.SentryOptions
+import io.sentry.android.core.AnrIntegration
+import io.sentry.android.core.SentryAndroidOptions
 import io.sentry.cache.EnvelopeCache
 import io.sentry.protocol.SentryException
-import io.sentry.protocol.SentryStackFrame
-import io.sentry.protocol.SentryStackTrace
 import io.sentry.protocol.User
 import io.sentry.transport.ITransport
 import io.sentry.transport.RateLimiter
@@ -46,6 +46,7 @@ import java.io.File
 import java.io.StringReader
 import java.net.InetSocketAddress
 import java.nio.file.Files
+import java.util.Date
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
@@ -301,7 +302,16 @@ class SentryPrivacyTest {
         assertEquals(16, samples.size)
         val sample = samples.first() as Map<*, *>
         assertEquals(128, sample["heap_used_mib_bucket"])
-        assertFalse(sample.containsKey("processed_message_ids_bucket"))
+        for (counter in listOf(
+            "processed_message_ids_bucket",
+            "peer_names_bucket",
+            "pending_relay_retries_bucket",
+            "exports_bucket",
+            "imports_bucket",
+        )) {
+            assertFalse("$counter must not be serialized", sample.containsKey(counter))
+        }
+        assertEquals(8, sample["uptime_minutes_bucket"])
         assertFalse(sample.containsKey(SECRET))
     }
 
@@ -433,26 +443,6 @@ class SentryPrivacyTest {
                     .filter { it.isFile && it.extension == "envelope" }
                     .toList()
             assertTrue("Delivered envelopes must not be replayed next launch", remaining.isEmpty())
-            current.captureException(
-                ApplicationNotResponding(
-                    5_500,
-                    arrayOf(StackTraceElement("network.columba.app.ui.MapScreen", "draw", "MapScreen.kt", 42)),
-                ),
-            )
-            Sentry.flush(10_000)
-            val stallPayload = received.poll(10, TimeUnit.SECONDS)
-            assertNotNull("Expected the stall envelope on loopback HTTP", stallPayload)
-            assertPrivate(stallPayload!!)
-            val stall =
-                options.serializer.deserializeEnvelope(ByteArrayInputStream(stallPayload!!))!!
-                    .items
-                    .single()
-                    .getEvent(options.serializer)!!
-            assertEquals("Main thread blocked for 5500 ms", stall.message?.formatted)
-            assertTrue(
-                stall.exceptions.orEmpty().single().type
-                    ?.endsWith(SentryPrivacyPolicy.ANR_EXCEPTION_TYPE) == true,
-            )
             current.setEnabled(false)
             current.captureException(IllegalStateException(SECRET))
             assertTrue(received.isEmpty())
@@ -646,7 +636,12 @@ class SentryPrivacyTest {
             newGrant.join()
             assertTrue(Sentry.isEnabled())
             afterRestart.captureException(IllegalArgumentException(SECRET))
-            assertPrivate(recording.transports.single().payloads.single())
+            assertPrivate(
+                recording.transports
+                    .single()
+                    .payloads
+                    .single(),
+            )
         }
 
     @Test
@@ -682,7 +677,12 @@ class SentryPrivacyTest {
                                 hint: Hint,
                             ) {
                                 delegate.send(envelope, hint)
-                                received.add(recording.transports.single().payloads.single())
+                                received.add(
+                                    recording.transports
+                                        .single()
+                                        .payloads
+                                        .single(),
+                                )
                             }
                         }
                     },
@@ -726,57 +726,73 @@ class SentryPrivacyTest {
     }
 
     @Test
-    fun `stall events keep only the exact blocked-duration message`() {
-        val safe = checkNotNull(policy.event(stallEvent("Main thread blocked for 5500 ms")))
-        assertEquals("Main thread blocked for 5500 ms", safe.message?.formatted)
-        assertTrue(
-            safe.exceptions.orEmpty().single().type
-                ?.endsWith(SentryPrivacyPolicy.ANR_EXCEPTION_TYPE) == true,
-        )
-        assertEquals("draw", safe.exceptions.orEmpty().single().stacktrace?.frames?.single()?.function)
-    }
-
-    @Test
-    fun `stall events with hostile or absent messages lose the message but keep the stack`() {
-        for (message in listOf("Main thread blocked for 5500 ms; contact me at alice@example.com", "Main thread blocked for 5500ms", "")) {
-            val safe = checkNotNull(policy.event(stallEvent(message)))
-            assertNull(safe.message)
-            assertTrue(
-                safe.exceptions.orEmpty().single().type
-                    ?.endsWith(SentryPrivacyPolicy.ANR_EXCEPTION_TYPE) == true,
-            )
-        }
-    }
-
-    @Test
-    fun `stall duration survives re-sanitization of an already sanitized event`() {
-        val first = checkNotNull(policy.event(stallEvent("Main thread blocked for 5500 ms")))
+    fun `event timestamps are hour-bucketed and remain stable on retry sanitization`() {
+        val original =
+            SentryEvent(Date(1_735_689_123_456L)).apply {
+                release = "network.columba.app@1.2.3+123"
+                exceptions = listOf(SentryException().apply { type = "IllegalStateException" })
+            }
+        val first = checkNotNull(policy.event(original))
         val second = checkNotNull(policy.event(first))
-        assertEquals("Main thread blocked for 5500 ms", second.message?.formatted)
+        val expected = (original.timestamp.time / (60L * 60L * 1000L)) * (60L * 60L * 1000L)
+        assertEquals(expected, first.timestamp.time)
+        assertEquals(expected, second.timestamp.time)
     }
 
-    private fun stallEvent(exceptionMessage: String): SentryEvent =
-        SentryEvent().apply {
-            release = "network.columba.app@1.2.3+123"
-            exceptions =
-                listOf(
-                    SentryException().apply {
-                        type = "network.columba.app.telemetry.${SentryPrivacyPolicy.ANR_EXCEPTION_TYPE}"
-                        module = "network.columba.app.telemetry"
-                        value = exceptionMessage
-                        stacktrace =
-                            SentryStackTrace(
-                                listOf(
-                                    SentryStackFrame().apply {
-                                        module = "network.columba.app.ui.MapScreen"
-                                        function = "draw"
-                                        lineno = 42
-                                    },
-                                ),
-                            )
-                    },
-                )
-        }
+    @Test
+    @Config(sdk = [28])
+    fun `legacy SDK ANR is captured through reporter and serialized through privacy policy`() {
+        val factory = RecordingFactory()
+        val current = SentryCrashReporter(TEST_DSN, factory).also { reporter = it }
+        current.configure(context, "production")
+        current.setEnabled(true)
+        assertTrue(Sentry.isEnabled())
+
+        val sdkOptions = factory.options.single() as SentryAndroidOptions
+        val integration =
+            sdkOptions.integrations.filterIsInstance<AnrIntegration>().singleOrNull()
+                ?: error("Sentry reporter did not install the legacy SDK AnrIntegration")
+
+        // The SDK keeps both helper types package private. Invoke its real report path with an
+        // opaque sentinel in the ANR message; the production beforeSend and final transport still
+        // process and serialize the event.
+        val errorType = Class.forName("io.sentry.android.core.ApplicationNotResponding")
+        val constructor =
+            errorType.getDeclaredConstructor(String::class.java, Thread::class.java).apply {
+                isAccessible = true
+            }
+        val anr = constructor.newInstance(SECRET, Thread.currentThread()) as Throwable
+        val report =
+            AnrIntegration::class.java
+                .getDeclaredMethod(
+                    "reportANR",
+                    io.sentry.IScopes::class.java,
+                    SentryAndroidOptions::class.java,
+                    errorType,
+                ).apply { isAccessible = true }
+        report.invoke(integration, Sentry.getCurrentScopes(), sdkOptions, anr)
+        Sentry.flush(5_000)
+
+        val bytes =
+            factory.transports
+                .single()
+                .payloads
+                .single()
+        assertPrivate(bytes)
+        val envelope = options.serializer.deserializeEnvelope(bytes.inputStream())!!
+        val event = envelope.items.single().getEvent(options.serializer)!!
+        val exception = event.exceptions!!.single()
+        assertEquals("ApplicationNotResponding", exception.type)
+        assertEquals("ANR", exception.mechanism?.type)
+        assertNull(exception.value)
+        assertNull(event.threads)
+        assertTrue(
+            exception.stacktrace!!
+                .frames
+                .orEmpty()
+                .isNotEmpty(),
+        )
+    }
 
     private fun hostileEvent(): SentryEvent {
         val sample =
@@ -786,6 +802,9 @@ class SentryPrivacyTest {
                 put("heap_limit_mib_bucket", 256)
                 put("heap_committed_mib_bucket", 256)
                 put("heap_usage_decile", 8)
+                put("processed_message_ids_bucket", 8)
+                put("peer_names_bucket", 4)
+                put("pending_relay_retries_bucket", 2)
                 put("exports_bucket", 1)
                 put("imports_bucket", 0)
                 put("foreground", "foreground")

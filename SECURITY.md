@@ -51,7 +51,7 @@ Reports use an explicit output allowlist rather than attempting to redact arbitr
 text. The policy reconstructs both events and their envelopes before caching and
 before transmission. It permits:
 
-- A per-event identifier and timestamp, Java platform, app/build version, fixed
+- A per-event identifier and timestamp rounded down to the hour, Java platform, app/build version, fixed
   environment classification, and severity.
 - Managed exception types and code locations: class/module names, method names,
   line numbers, in-app classification, and handled/unhandled state.
@@ -65,10 +65,16 @@ content, contacts, private keys, databases, screenshots, or heap dumps are uploa
 Unknown envelope item types are rejected, including sessions, transactions, profiles,
 replay, feedback, logs and native dumps.
 
-The core Java SDK replaces the Android auto-collection SDK. Automatic performance,
-UI/system/logcat collection, native crashes and ANR reporting are disabled; this
-deliberately reduces diagnostic coverage. Build-time tracing/logcat instrumentation
-and source-context uploads are disabled; ProGuard mapping uploads remain available.
+Columba enables selected Sentry Android Core integrations. On Android 7–10 the
+SDK watchdog detects ANRs. On Android 11 and later, the SDK checks the latest ANR
+exit record on the next launch. Columba accepts only records from the current
+build and consent period. Only main-thread code locations are included. Raw dumps
+and other thread details stay on the device. The SDK keeps the exact exit time
+locally to avoid reporting the same ANR twice.
+
+Automatic performance, UI, system, logcat and native crash collection are disabled.
+Build-time tracing, logcat instrumentation and source-context uploads are disabled.
+ProGuard mapping uploads remain available.
 
 ### Bounded memory history
 
@@ -77,16 +83,11 @@ once per minute and retains at most 16 numeric samples in memory. Samples contai
 
 - Java heap used, committed and limit, rounded up to power-of-two MiB buckets;
   utilization in deciles.
-- Power-of-two buckets for the processed-message-ID cache, peer-name cache and
-  pending relay retry queue, read from their current sizes without copying contents.
-- Bucketed counts of import/export operations observed in the current consent
-  session, including import preview; completions from older sessions are ignored.
 - Bucketed elapsed minutes since consent-enabled observation began, and fixed
   process-role, foreground/background and memory-pressure classifications.
 
-Missing or unreadable counters are omitted, not represented as zero. Counter
-providers are never polled while consent is disabled. No database scans, forced GC,
-heap profiling, disk snapshot history or keep-alive service are used. High-memory
+No database scans, forced GC, heap profiling, disk snapshot history or keep-alive
+service are used. High-memory
 warnings require an observed crossing of 80% heap utilization, recovery below 70%
 before another crossing, and a 15-minute warning interval.
 

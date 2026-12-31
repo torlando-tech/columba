@@ -10,30 +10,21 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
 
-/** Only aggregate cardinalities; callers must never pass identifiers or collection contents. */
-enum class MemoryDiagnosticCounter { PROCESSED_MESSAGE_IDS, PEER_NAMES, PENDING_RELAY_RETRIES }
-
-enum class MemoryDiagnosticOperation { EXPORT, IMPORT }
-
 /**
  * Consent-scoped, in-memory aggregates, not a heap profiler. Sampling writes into a fixed numeric
- * ring; best-effort snapshot allocation is bounded to 16 maps of at most 12 scalar fields, plus
+ * ring; best-effort snapshot allocation is bounded to 16 maps of at most 7 scalar fields, plus
  * their list and envelope. Uptime is consent-session-relative. Nothing is persisted.
  */
 object MemoryDiagnostics {
     private const val SAMPLE_INTERVAL_MILLIS = 60_000L
     private const val WARNING_INTERVAL_MILLIS = 15 * 60_000L
     private const val CAPACITY = 16
-    private const val FIELDS = 13
-    private const val COUNTER_CAP = 1_048_576
+    private const val FIELDS = 7
     private const val MIB = 1024L * 1024
     private val lock = Any()
     private val ring = IntArray(CAPACITY * FIELDS)
-    private val counterProviders = arrayOfNulls<() -> Int>(MemoryDiagnosticCounter.entries.size)
-    private val operations = IntArray(MemoryDiagnosticOperation.entries.size)
     private var nextSample = 0
     private var sampleCount = 0
-    private var lastSessionTicket = 0L
     private var testPlatform: MemoryDiagnosticsPlatform? = null
 
     @Volatile
@@ -48,9 +39,8 @@ object MemoryDiagnostics {
                 if (session != null) return
                 // Never retain an Activity, even when the caller accidentally supplies one.
                 val application = context.applicationContext ?: return
-                if (lastSessionTicket == Long.MAX_VALUE) return
                 val platform = testPlatform ?: AndroidMemoryDiagnosticsPlatform(application)
-                Session(platform, onHighMemory, ++lastSessionTicket).also {
+                Session(platform, onHighMemory).also {
                     session = it
                     platform.registerTrimCallback(it.trimCallback)
                 }
@@ -77,7 +67,6 @@ object MemoryDiagnostics {
                 if (testPlatform == null) platformToRelease = previous.platform
             }
             ring.fill(0)
-            operations.fill(0)
             nextSample = 0
             sampleCount = 0
         }
@@ -85,47 +74,6 @@ object MemoryDiagnostics {
         // stop() runs on the caller's thread (main, for consent-off) — other diagnostics
         // callers must never queue behind that.
         platformToRelease?.release()
-    }
-
-    /**
-     * Registers at most one size-only provider per fixed counter, without reading it. Providers
-     * belong to application singletons and survive consent changes; numeric samples do not.
-     * Reads run under our lock: providers must not iterate contents, and their owners must never
-     * call diagnostics while holding a lock that a provider also acquires.
-     */
-    fun registerCounter(
-        counter: MemoryDiagnosticCounter,
-        provider: () -> Int,
-    ) {
-        synchronized(lock) {
-            counterProviders[counter.ordinal] = provider
-        }
-    }
-
-    /** Returns a consent-session ticket; pass it to completion even if consent changes meanwhile. */
-    fun operationStarted(operation: MemoryDiagnosticOperation): Long {
-        val active = session ?: return 0L
-        return synchronized(lock) {
-            if (session !== active || operations[operation.ordinal] == Int.MAX_VALUE) {
-                0L
-            } else {
-                operations[operation.ordinal]++
-                active.ticket
-            }
-        }
-    }
-
-    fun operationFinished(
-        operation: MemoryDiagnosticOperation,
-        ticket: Long,
-    ) {
-        if (ticket <= 0L) return
-        val active = session ?: return
-        synchronized(lock) {
-            if (session === active && active.ticket == ticket && operations[operation.ordinal] > 0) {
-                operations[operation.ordinal]--
-            }
-        }
     }
 
     fun snapshot(): Map<String, Any> =
@@ -140,17 +88,11 @@ object MemoryDiagnostics {
                         "uptime_minutes_bucket" to ring[offset],
                         "heap_used_mib_bucket" to ring[offset + 1],
                         "heap_limit_mib_bucket" to ring[offset + 2],
-                        "heap_committed_mib_bucket" to ring[offset + 12],
                         "heap_usage_decile" to ring[offset + 3],
-                        "exports_bucket" to ring[offset + 7],
-                        "imports_bucket" to ring[offset + 8],
-                        "foreground" to MemoryDiagnosticForeground.entries[ring[offset + 9]].wireValue,
-                        "trim" to MemoryDiagnosticTrim.entries[ring[offset + 10]].wireValue,
+                        "heap_committed_mib_bucket" to ring[offset + 4],
+                        "foreground" to MemoryDiagnosticForeground.entries[ring[offset + 5]].wireValue,
+                        "trim" to MemoryDiagnosticTrim.entries[ring[offset + 6]].wireValue,
                     )
-                val known = ring[offset + 11]
-                if (known and 1 != 0) sample["processed_message_ids_bucket"] = ring[offset + 4]
-                if (known and 2 != 0) sample["peer_names_bucket"] = ring[offset + 5]
-                if (known and 4 != 0) sample["pending_relay_retries_bucket"] = ring[offset + 6]
                 samples.add(sample)
             }
             mapOf(
@@ -165,7 +107,6 @@ object MemoryDiagnostics {
         synchronized(lock) {
             check(session == null)
             testPlatform = platform
-            counterProviders.fill(null)
         }
     }
 
@@ -217,23 +158,9 @@ object MemoryDiagnostics {
         ring[offset + 1] = bucket(mibCeiling(used), 65_536)
         ring[offset + 2] = bucket(mibCeiling(maximum), 65_536)
         ring[offset + 3] = percent / 10
-        var knownCounters = 0
-        for (index in counterProviders.indices) {
-            ring[offset + 4 + index] = 0
-            val provider = counterProviders[index] ?: continue
-            try {
-                ring[offset + 4 + index] = bucket(provider().coerceAtLeast(0).toLong(), COUNTER_CAP)
-                knownCounters = knownCounters or (1 shl index)
-            } catch (_: Exception) {
-                // A failed size read is unknown, not zero; other counters remain useful.
-            }
-        }
-        ring[offset + 7] = bucket(operations[0].toLong(), COUNTER_CAP)
-        ring[offset + 8] = bucket(operations[1].toLong(), COUNTER_CAP)
-        ring[offset + 9] = reading.foreground.ordinal
-        ring[offset + 10] = active.trim.ordinal
-        ring[offset + 11] = knownCounters
-        ring[offset + 12] = bucket(mibCeiling(reading.committedBytes.coerceAtLeast(0)), 65_536)
+        ring[offset + 4] = bucket(mibCeiling(reading.committedBytes.coerceAtLeast(0)), 65_536)
+        ring[offset + 5] = reading.foreground.ordinal
+        ring[offset + 6] = active.trim.ordinal
         nextSample = (nextSample + 1) % CAPACITY
         sampleCount = (sampleCount + 1).coerceAtMost(CAPACITY)
 
@@ -269,7 +196,6 @@ object MemoryDiagnostics {
     private class Session(
         val platform: MemoryDiagnosticsPlatform,
         var onHighMemory: (() -> Unit)?,
-        val ticket: Long,
     ) : Runnable {
         val startedAt = platform.elapsedRealtime()
         val reading = MemoryDiagnosticReading()
@@ -284,7 +210,7 @@ object MemoryDiagnostics {
                     // Preserve the latest pressure signal immediately, without another heap poll.
                     if (sampleCount > 0) {
                         val latest = (nextSample - 1 + CAPACITY) % CAPACITY
-                        ring[latest * FIELDS + 10] = trim.ordinal
+                        ring[latest * FIELDS + 6] = trim.ordinal
                     }
                 }
             }

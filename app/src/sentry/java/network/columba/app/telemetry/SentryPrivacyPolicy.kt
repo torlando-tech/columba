@@ -14,6 +14,7 @@ import io.sentry.protocol.Message
 import io.sentry.protocol.SentryException
 import io.sentry.protocol.SentryStackFrame
 import io.sentry.protocol.SentryStackTrace
+import java.util.Date
 
 /** An output allowlist, not a best-effort redactor. Never serialize the input object. */
 internal class SentryPrivacyPolicy(
@@ -22,21 +23,20 @@ internal class SentryPrivacyPolicy(
     private val proguardUuid: String? = null,
 ) {
     fun event(input: SentryEvent): SentryEvent? {
-        // Re-derived from the lifted message so the transport's second pass keeps the duration.
-        var anrMessage = input.message?.formatted?.takeIf { ANR_MESSAGE.matches(it) }
         val exceptions =
             input.exceptions.orEmpty().takeLast(8).mapNotNull { exception ->
                 val safeType = symbol(exception.type) ?: return@mapNotNull null
-                if (anrMessage == null && safeType.substringAfterLast('.') == ANR_EXCEPTION_TYPE && ANR_MESSAGE.matches(exception.value.orEmpty())) {
-                    anrMessage = exception.value
-                }
                 SentryException().apply {
                     type = safeType
                     module = symbol(exception.module)
                     exception.mechanism?.let { original ->
                         mechanism =
                             Mechanism().apply {
-                                type = "generic"
+                                type =
+                                    when (original.type) {
+                                        "AppExitInfo", "ANR" -> original.type
+                                        else -> "generic"
+                                    }
                                 isHandled = original.isHandled
                             }
                     }
@@ -57,7 +57,7 @@ internal class SentryPrivacyPolicy(
             }
         val memoryWarning = input.message?.formatted == HIGH_MEMORY_MESSAGE && input.level == SentryLevel.WARNING
         if (exceptions.isEmpty() && !memoryWarning) return null
-        return SentryEvent(input.timestamp).apply {
+        return SentryEvent(Date((input.timestamp.time / HOUR_MILLIS) * HOUR_MILLIS)).apply {
             eventId = input.eventId
             platform = "java"
             release = this@SentryPrivacyPolicy.release
@@ -65,7 +65,6 @@ internal class SentryPrivacyPolicy(
             level = if (memoryWarning) SentryLevel.WARNING else input.level ?: SentryLevel.ERROR
             if (exceptions.isNotEmpty()) this.exceptions = exceptions
             if (memoryWarning) message = Message().apply { formatted = HIGH_MEMORY_MESSAGE }
-            anrMessage?.let { message = Message().apply { formatted = it } }
             proguardUuid?.let { buildUuid ->
                 debugMeta =
                     DebugMeta().apply {
@@ -129,7 +128,6 @@ internal class SentryPrivacyPolicy(
                 val sample = raw as? Map<*, *> ?: return@mapNotNull null
                 val safe = linkedMapOf<String, Any>()
                 for ((key, maximum) in BUCKETS) {
-                    if (!sample.containsKey(key) && key in OPTIONAL_COUNTERS) continue
                     val bucket = sample[key] as? Int ?: return@mapNotNull null
                     if (bucket !in 0..maximum || (bucket != 0 && bucket and (bucket - 1) != 0)) return@mapNotNull null
                     safe[key] = bucket
@@ -155,12 +153,9 @@ internal class SentryPrivacyPolicy(
     companion object {
         const val HIGH_MEMORY_MESSAGE = "High memory pressure"
         const val MEMORY_CONTEXT = "memory_diagnostics"
-        const val ANR_EXCEPTION_TYPE = "ApplicationNotResponding"
 
         // JVM symbols only: no paths, values, generics, source text or native addresses.
         private val SYMBOL = Regex("[A-Za-z_$][A-Za-z0-9_$.<>-]*")
-        // Accepted only when byte-exact; the watchdog builds this from a numeric duration alone.
-        private val ANR_MESSAGE = Regex("Main thread blocked for \\d+ ms")
         private val FOREGROUND = setOf("foreground", "background", "unknown")
         private val TRIM =
             setOf(
@@ -174,23 +169,13 @@ internal class SentryPrivacyPolicy(
                 "complete",
                 "unknown",
             )
+        private const val HOUR_MILLIS = 60L * 60L * 1000L
         private val BUCKETS =
             mapOf(
                 "uptime_minutes_bucket" to 262144,
                 "heap_used_mib_bucket" to 65536,
                 "heap_limit_mib_bucket" to 65536,
                 "heap_committed_mib_bucket" to 65536,
-                "processed_message_ids_bucket" to 1048576,
-                "peer_names_bucket" to 1048576,
-                "pending_relay_retries_bucket" to 1048576,
-                "exports_bucket" to 1048576,
-                "imports_bucket" to 1048576,
-            )
-        private val OPTIONAL_COUNTERS =
-            setOf(
-                "processed_message_ids_bucket",
-                "peer_names_bucket",
-                "pending_relay_retries_bucket",
             )
     }
 }

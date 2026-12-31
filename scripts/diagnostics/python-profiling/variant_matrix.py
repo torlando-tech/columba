@@ -371,8 +371,8 @@ def ensure_screen_sleep(adb: dc.AdbClient) -> str:
 
 def verify_arm_state(adb: dc.AdbClient, spec: dict[str, Any]) -> dict[str, Any]:
     """Packaged-build feature verification: process state, interface types,
-    consent state, watchdog threads. Build-side evidence (no upload task ran,
-    empty DSN) is recorded by build_arms.sh from the Gradle invocation."""
+    consent state and Sentry ANR watchdog thread. Build-side evidence (no
+    upload task ran, empty DSN) is recorded by build_arms.sh from Gradle."""
     package = spec["package"]
     pids = dc.discover_pids(adb)
     if pids["app"] is None or pids["service"] is None:
@@ -399,7 +399,7 @@ def verify_arm_state(adb: dc.AdbClient, spec: dict[str, Any]) -> dict[str, Any]:
         "interface_types": interface_types,
         "crash_reporting_consent_granted": consent_granted,
         "sentry_flavor": spec["sentry"],
-        "watchdog_thread_present": "columba-anr-wat" in comm_names,
+        "watchdog_thread_present": "|ANR-WatchDog|" in comm_names,
         "threads": sorted(comm_names)[:40],
     }
     if interface_types != ["TCPClientInterface"]:

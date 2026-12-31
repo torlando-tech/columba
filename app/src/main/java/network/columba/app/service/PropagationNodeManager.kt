@@ -1,50 +1,16 @@
 package network.columba.app.service
 
 import android.util.Log
-import network.columba.app.R
-import network.columba.app.data.db.entity.ContactEntity
-import network.columba.app.data.db.entity.PreferredPropagationNodeEntity
-import network.columba.app.data.repository.Announce
-import network.columba.app.data.repository.AnnounceRepository
-import network.columba.app.data.repository.ContactRepository
-import network.columba.app.data.repository.PreferredPropagationNodeRepository
-import network.columba.app.di.ApplicationScope
-import network.columba.app.di.DefaultDispatcher
-import network.columba.app.repository.AutomaticRelayHealth
-import network.columba.app.repository.SettingsRepository
-import network.columba.app.rns.api.model.NetworkStatus
-import network.columba.app.rns.api.model.NetworkRestriction
-import network.columba.app.rns.api.model.PropagationState
-import network.columba.app.rns.api.RnsCore
-import network.columba.app.rns.api.RnsLxmf
-import network.columba.app.rns.api.util.AppDataParser
-import network.columba.app.rns.api.util.VersionComparator
-import network.columba.app.rns.host.manager.CurrentTransport
-import network.columba.app.rns.host.manager.PreferredNode
-import network.columba.app.rns.host.manager.PreferredNodePolicy
-import network.columba.app.rns.host.manager.PropagationNodeSelection
-import network.columba.app.service.manager.InterfaceTransportObserver
-import network.columba.app.telemetry.MemoryDiagnosticCounter
-import network.columba.app.telemetry.MemoryDiagnostics
-import network.columba.app.util.HexUtils.toHexString
-import network.columba.app.domain.util.HexCodec
-import network.columba.app.domain.scheduling.ExpiryDeadlineWorker
-import network.columba.app.domain.scheduling.ExpiryScheduleState
-import network.columba.app.domain.scheduling.WakeupGate
-import network.columba.app.domain.scheduling.WALL_CLOCK_RECHECK_BOUND_MS
-import network.columba.app.viewmodel.UiMessage
-import network.columba.app.viewmodel.toUiMessage
-import java.time.Clock
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,9 +31,39 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import network.columba.app.R
+import network.columba.app.data.db.entity.ContactEntity
+import network.columba.app.data.db.entity.PreferredPropagationNodeEntity
+import network.columba.app.data.repository.Announce
+import network.columba.app.data.repository.AnnounceRepository
+import network.columba.app.data.repository.ContactRepository
+import network.columba.app.data.repository.PreferredPropagationNodeRepository
+import network.columba.app.di.ApplicationScope
+import network.columba.app.di.DefaultDispatcher
+import network.columba.app.domain.scheduling.ExpiryDeadlineWorker
+import network.columba.app.domain.scheduling.ExpiryScheduleState
+import network.columba.app.domain.scheduling.WALL_CLOCK_RECHECK_BOUND_MS
+import network.columba.app.domain.scheduling.WakeupGate
+import network.columba.app.domain.util.HexCodec
+import network.columba.app.repository.AutomaticRelayHealth
+import network.columba.app.repository.SettingsRepository
+import network.columba.app.rns.api.RnsCore
+import network.columba.app.rns.api.RnsLxmf
+import network.columba.app.rns.api.model.NetworkRestriction
+import network.columba.app.rns.api.model.NetworkStatus
+import network.columba.app.rns.api.model.PropagationState
+import network.columba.app.rns.api.util.AppDataParser
+import network.columba.app.rns.api.util.VersionComparator
+import network.columba.app.rns.host.manager.PreferredNode
+import network.columba.app.rns.host.manager.PreferredNodePolicy
+import network.columba.app.rns.host.manager.PropagationNodeSelection
+import network.columba.app.service.manager.InterfaceTransportObserver
+import network.columba.app.util.HexUtils.toHexString
+import network.columba.app.viewmodel.UiMessage
+import network.columba.app.viewmodel.toUiMessage
+import java.time.Clock
 import javax.inject.Inject
 import javax.inject.Singleton
-
 
 /**
  * Represents the loading state of the relay configuration.
@@ -175,17 +171,19 @@ class PropagationNodeManager
          * `observeOrdered()` while constructing the manager, which breaks unit tests that
          * build the manager with a minimal repository mock.
          */
-        val preferredRelayHashes: Flow<Set<String>> = flow {
-            preferredPropagationNodeRepository
-                .observeOrdered()
-                .map { nodes -> nodes.map { it.destinationHash }.toSet() }
-                .collect { emit(it) }
-        }
+        val preferredRelayHashes: Flow<Set<String>> =
+            flow {
+                preferredPropagationNodeRepository
+                    .observeOrdered()
+                    .map { nodes -> nodes.map { it.destinationHash }.toSet() }
+                    .collect { emit(it) }
+            }
 
         private val _isSyncing = MutableStateFlow(false)
         val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
         private val routerMutex = Mutex()
+
         @Volatile private var retrievalJob: Job? = null
 
         private val _lastSyncTimestamp = MutableStateFlow<Long?>(null)
@@ -260,12 +258,6 @@ class PropagationNodeManager
         private val retryQueueLock = Any()
         private val pendingRelayRetries = mutableListOf<Pair<String, suspend () -> Unit>>()
 
-        init {
-            MemoryDiagnostics.registerCounter(MemoryDiagnosticCounter.PENDING_RELAY_RETRIES) {
-                synchronized(retryQueueLock) { pendingRelayRetries.size }
-            }
-        }
-
         /**
          * Recheck token for the preferred-list writer. The writer's `combine(enabled,
          * transport, recheck)` re-evaluates when the saved list, the transport, OR this token
@@ -326,19 +318,20 @@ class PropagationNodeManager
                 }
 
             // Restart the timer on re-enable and on a new ready service, not only on interval changes.
-            settingsObserverJob = scope.launch {
-                combine(
-                    settingsRepository.retrievalIntervalSecondsFlow,
-                    settingsRepository.autoRetrieveEnabledFlow,
-                    rnsCore.networkStatus,
-                ) { interval, enabled, status -> interval to (enabled && status is NetworkStatus.READY) }
-                    .distinctUntilChanged()
-                    .collect { (interval, ready) ->
-                        syncJob?.cancel()
-                        if (rnsCore.networkStatus.value !is NetworkStatus.READY) retrievalJob?.cancel()
-                        if (ready) startPeriodicSync(interval)
-                    }
-            }
+            settingsObserverJob =
+                scope.launch {
+                    combine(
+                        settingsRepository.retrievalIntervalSecondsFlow,
+                        settingsRepository.autoRetrieveEnabledFlow,
+                        rnsCore.networkStatus,
+                    ) { interval, enabled, status -> interval to (enabled && status is NetworkStatus.READY) }
+                        .distinctUntilChanged()
+                        .collect { (interval, ready) ->
+                            syncJob?.cancel()
+                            if (rnsCore.networkStatus.value !is NetworkStatus.READY) retrievalJob?.cancel()
+                            if (ready) startPeriodicSync(interval)
+                        }
+                }
 
             // Observe preferred-node list + transport, resolving the active relay (Ticket 03).
             // Active only when the list is non-empty; empty list leaves legacy auto in charge.
@@ -390,10 +383,11 @@ class PropagationNodeManager
             val baseDelayMs = 500L
 
             for (attempt in 1..maxRetries) {
-                val result = routerMutex.withLock {
-                    if (currentRelayHashFromDb() != destinationHash) return false
-                    rnsLxmf.setOutboundPropagationNode(destinationHash?.let { HexCodec.decodeChunkedPadded(it) })
-                }
+                val result =
+                    routerMutex.withLock {
+                        if (currentRelayHashFromDb() != destinationHash) return false
+                        rnsLxmf.setOutboundPropagationNode(destinationHash?.let { HexCodec.decodeChunkedPadded(it) })
+                    }
 
                 if (result.isSuccess) {
                     if (destinationHash != null) {
@@ -427,7 +421,10 @@ class PropagationNodeManager
          * retry fires only when the active relay has changed away from the one that failed
          * (see [firePendingRelayRetryIfDue]).
          */
-        private suspend fun recordSyncFailureAndScheduleRetry(activeHash: String, state: PropagationState) {
+        private suspend fun recordSyncFailureAndScheduleRetry(
+            activeHash: String,
+            state: PropagationState,
+        ) {
             // Only retry (and only record) for an *unreachable* relay failure — a generic
             // "failed" that is not a no-path/no-link condition is not a reason to fail over.
             if (!PropagationFailureReason.isUnreachable(state)) return
@@ -449,7 +446,10 @@ class PropagationNodeManager
          * keys off whatever relay the caller — a send or a sync — was using). No-op when the
          * relay is not in the preferred list.
          */
-        private suspend fun recordUnreachableOn(destinationHash: String, state: PropagationState) {
+        private suspend fun recordUnreachableOn(
+            destinationHash: String,
+            state: PropagationState,
+        ) {
             if (!PropagationFailureReason.isUnreachable(state)) return
             if (!preferredPropagationNodeRepository.contains(destinationHash)) return
             val reason = PropagationFailureReason.explanation(state)
@@ -654,16 +654,18 @@ class PropagationNodeManager
                     // the moment the soonest-excluded relay's cooldown expires.
                     schedulePreferredRelayRecheck(now, excluded)
                     val identity = contactRepository.activeIdentityHash() ?: return@collect
-                    val selection = PreferredNodePolicy.resolve(
-                        enabled.map { it.toPreferredNode() },
-                        transport,
-                        unreachableHashes + deletedPreferredHashes(identity, enabled),
-                    )
+                    val selection =
+                        PreferredNodePolicy.resolve(
+                            enabled.map { it.toPreferredNode() },
+                            transport,
+                            unreachableHashes + deletedPreferredHashes(identity, enabled),
+                        )
                     when (selection) {
-                        is PropagationNodeSelection.FromList -> applyPreferredRelay(identity, selection.destinationHash) {
-                            // A deletion can finish while this observer waits for the selection lock.
-                            selection.destinationHash !in deletedPreferredHashes(identity, enabled)
-                        }
+                        is PropagationNodeSelection.FromList ->
+                            applyPreferredRelay(identity, selection.destinationHash) {
+                                // A deletion can finish while this observer waits for the selection lock.
+                                selection.destinationHash !in deletedPreferredHashes(identity, enabled)
+                            }
                         // Non-empty list but nothing matched the transport (or all are
                         // unreachable) → legacy nearest. Pass the excluded set through so the
                         // automatic fallback can't immediately re-pick the relay we just
@@ -683,7 +685,10 @@ class PropagationNodeManager
          * Cancels any in-flight schedule first, so only the soonest pending expiry is kept.
          * No-op when nothing is currently excluded (nothing to retry).
          */
-        private fun schedulePreferredRelayRecheck(nowMs: Long, excluded: List<PreferredPropagationNodeEntity>) {
+        private fun schedulePreferredRelayRecheck(
+            nowMs: Long,
+            excluded: List<PreferredPropagationNodeEntity>,
+        ) {
             recheckJob?.cancel()
             recheckJob = null
             // Re-eligible one millisecond past the (half-open) cooldown window, matching
@@ -724,8 +729,9 @@ class PropagationNodeManager
                 relaySelectionMutex.withLock {
                     val expected = currentRelayHashFromDb()
                     val node = preferredPropagationNodeRepository.findByHash(destinationHash)
-                    val key = announceRepository.getAnnounce(destinationHash)?.publicKey
-                        ?: node?.publicKey?.let { HexCodec.decodeChunkedPadded(it) }
+                    val key =
+                        announceRepository.getAnnounce(destinationHash)?.publicKey
+                            ?: node?.publicKey?.let { HexCodec.decodeChunkedPadded(it) }
                     if (!canCommit()) return@withLock
                     contactRepository.commitPreferredRelay(identity, expected, destinationHash, key, node?.displayName)
                 }
@@ -779,9 +785,12 @@ class PropagationNodeManager
             excluded: Set<String>,
         ): PropagationNodeSelection {
             val now = nowMs()
-            val unreachable = enabled.filter {
-                preferredPropagationNodeRepository.isCurrentlyUnreachable(it, now, unreachableCooldownMs)
-            }.map { it.destinationHash }.toSet()
+            val unreachable =
+                enabled
+                    .filter {
+                        preferredPropagationNodeRepository.isCurrentlyUnreachable(it, now, unreachableCooldownMs)
+                    }.map { it.destinationHash }
+                    .toSet()
             return PreferredNodePolicy.resolve(
                 enabled.map { it.toPreferredNode() },
                 transportObserver.currentTransport.value,
@@ -807,8 +816,11 @@ class PropagationNodeManager
             excluded: Set<String>,
             history: Map<String, AutomaticRelayHealth>,
         ): Announce? {
-            val candidates = announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")).first()
-                .filter { it.destinationHash !in excluded && AppDataParser.isPropagationNodeAutoSelectable(it.appData) }
+            val candidates =
+                announceRepository
+                    .getAnnouncesByTypes(listOf("PROPAGATION_NODE"))
+                    .first()
+                    .filter { it.destinationHash !in excluded && AppDataParser.isPropagationNodeAutoSelectable(it.appData) }
             return AutomaticRelayHealth.choose(candidates, history, nowMs())
         }
 
@@ -817,23 +829,23 @@ class PropagationNodeManager
             expected: String?,
             candidate: Announce,
             canCommitSelection: suspend () -> Boolean,
-        ): String? = relaySelectionMutex.withLock {
-            if (!canCommitSelection()) return@withLock null
-            val committed = contactRepository.commitAutomaticRelay(
-                identity,
-                expected,
-                candidate.destinationHash,
-                candidate.publicKey,
-            )
-            candidate.destinationHash.takeIf { committed }
-        }
+        ): String? =
+            relaySelectionMutex.withLock {
+                if (!canCommitSelection()) return@withLock null
+                val committed =
+                    contactRepository.commitAutomaticRelay(
+                        identity,
+                        expected,
+                        candidate.destinationHash,
+                        candidate.publicKey,
+                    )
+                candidate.destinationHash.takeIf { committed }
+            }
 
         /** Read the active relay hash fresh from the repository flow, bypassing stateIn caching. */
-        private suspend fun currentRelayHashFromDb(): String? =
-            contactRepository.getMyRelayFlow().first()?.destinationHash
+        private suspend fun currentRelayHashFromDb(): String? = contactRepository.getMyRelayFlow().first()?.destinationHash
 
-        private suspend fun preferredListEmptyNow(): Boolean =
-            preferredPropagationNodeRepository.observeEnabled().first().isEmpty()
+        private suspend fun preferredListEmptyNow(): Boolean = preferredPropagationNodeRepository.observeEnabled().first().isEmpty()
 
         /**
          * Re-check legacy ownership at commit time. The reconciliation may have suspended
@@ -1082,7 +1094,10 @@ class PropagationNodeManager
          * The `setActiveNow` action on the propagation-nodes screen uses the raw
          * hard-set path (`setManualRelay`), not this method.
          */
-        suspend fun addPreferredRelay(destinationHash: String, nickname: String?) {
+        suspend fun addPreferredRelay(
+            destinationHash: String,
+            nickname: String?,
+        ) {
             relaySelectionMutex.withLock {
                 // Ensure a contact exists (the relay observer / writer both expect a contact
                 // to back the active relay), mirroring setManualRelay's contact handling.
@@ -1140,7 +1155,10 @@ class PropagationNodeManager
          * transport-aware policy writer resolves the active relay from the (now non-empty)
          * list — auto-select is left untouched.
          */
-        suspend fun addToPriorityList(destinationHash: String, nickname: String?) {
+        suspend fun addToPriorityList(
+            destinationHash: String,
+            nickname: String?,
+        ) {
             relaySelectionMutex.withLock {
                 if (preferredPropagationNodeRepository.contains(destinationHash)) {
                     return@withLock
@@ -1197,7 +1215,10 @@ class PropagationNodeManager
 
         // Deleting a contact changes neither input to observePreferredNodes. Resolve
         // explicitly, excluding the deleted destination from both selection paths.
-        private suspend fun selectAfterDeletion(identity: String, excluded: Set<String>) {
+        private suspend fun selectAfterDeletion(
+            identity: String,
+            excluded: Set<String>,
+        ) {
             suspend fun currentChoice(): PropagationNodeSelection {
                 val enabled = preferredPropagationNodeRepository.observeEnabled().first()
                 return preferredSelection(enabled, excluded + deletedPreferredHashes(identity, enabled))
@@ -1207,9 +1228,10 @@ class PropagationNodeManager
                 settingsRepository.getAutoSelectPropagationNode() && contactRepository.activeIdentityHash() == identity
             }
             when (choice) {
-                is PropagationNodeSelection.FromList -> applyPreferredRelay(identity, choice.destinationHash) {
-                    stillOwned() && currentChoice() == choice
-                }
+                is PropagationNodeSelection.FromList ->
+                    applyPreferredRelay(identity, choice.destinationHash) {
+                        stillOwned() && currentChoice() == choice
+                    }
                 PropagationNodeSelection.LegacyAuto -> selectBestRelay(excluded, stillOwned)
             }
         }
@@ -1269,8 +1291,7 @@ class PropagationNodeManager
          * enum, defaulting to [NetworkRestriction.ANY] for any unrecognized/legacy value so a
          * malformed row never drops the node from the policy.
          */
-        private fun String.toNetworkRestriction(): NetworkRestriction =
-            NetworkRestriction.entries.firstOrNull { it.name == this } ?: NetworkRestriction.ANY
+        private fun String.toNetworkRestriction(): NetworkRestriction = NetworkRestriction.entries.firstOrNull { it.name == this } ?: NetworkRestriction.ANY
 
         // ==================== PROPAGATION NODE SYNC ====================
 
@@ -1280,42 +1301,46 @@ class PropagationNodeManager
          * Respects the autoRetrieveEnabled setting and uses configurable interval.
          */
         private fun startPeriodicSync(intervalSeconds: Int) {
-            syncJob = scope.launch {
-                val interval = (intervalSeconds * 1_000L).coerceAtLeast(1_000L)
-                val wakeup = WakeupGate()
-                // ExpiryDeadlineWorker uses a strict end < now boundary.
-                val due = java.util.concurrent.atomic.AtomicLong(nowMs() + 5_000L)
-                var discovery: Job? = null
-                ExpiryDeadlineWorker(timeProvider, wakeup, WALL_CLOCK_RECHECK_BOUND_MS).run(
-                    readState = { ExpiryScheduleState(due.get() - 1, nowMs()) },
-                    execute = {
-                        discovery?.cancelAndJoin()
-                        try {
-                            if (settingsRepository.getAutoRetrieveEnabled()) {
-                                syncWithPropagationNode()
-                                retrievalJob?.join()
-                            }
-                            due.set(nowMs() + interval)
-                            val stranded = strandedRelayHistory()
-                            if (stranded != null) {
-                                val now = nowMs()
-                                val retry = stranded.values.filter { it.paused(now) }.minOfOrNull { it.retryAt }
-                                if (retry != null) due.set(minOf(due.get(), retry))
-                                discovery = launch {
-                                    if (!awaitNewCandidate(stranded)) return@launch
-                                    due.set(nowMs())
-                                    wakeup.signal()
+            syncJob =
+                scope.launch {
+                    val interval = (intervalSeconds * 1_000L).coerceAtLeast(1_000L)
+                    val wakeup = WakeupGate()
+                    // ExpiryDeadlineWorker uses a strict end < now boundary.
+                    val due =
+                        java.util.concurrent.atomic
+                            .AtomicLong(nowMs() + 5_000L)
+                    var discovery: Job? = null
+                    ExpiryDeadlineWorker(timeProvider, wakeup, WALL_CLOCK_RECHECK_BOUND_MS).run(
+                        readState = { ExpiryScheduleState(due.get() - 1, nowMs()) },
+                        execute = {
+                            discovery?.cancelAndJoin()
+                            try {
+                                if (settingsRepository.getAutoRetrieveEnabled()) {
+                                    syncWithPropagationNode()
+                                    retrievalJob?.join()
                                 }
+                                due.set(nowMs() + interval)
+                                val stranded = strandedRelayHistory()
+                                if (stranded != null) {
+                                    val now = nowMs()
+                                    val retry = stranded.values.filter { it.paused(now) }.minOfOrNull { it.retryAt }
+                                    if (retry != null) due.set(minOf(due.get(), retry))
+                                    discovery =
+                                        launch {
+                                            if (!awaitNewCandidate(stranded)) return@launch
+                                            due.set(nowMs())
+                                            wakeup.signal()
+                                        }
+                                }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (e: Exception) {
+                                Log.w(TAG, "Could not schedule relay check", e)
+                                due.set(nowMs() + interval)
                             }
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (e: Exception) {
-                            Log.w(TAG, "Could not schedule relay check", e)
-                            due.set(nowMs() + interval)
-                        }
-                    },
-                )
-            }
+                        },
+                    )
+                }
         }
 
         private suspend fun strandedRelayHistory(): Map<String, AutomaticRelayHealth>? {
@@ -1331,17 +1356,20 @@ class PropagationNodeManager
         private suspend fun awaitNewCandidate(history: Map<String, AutomaticRelayHealth>): Boolean {
             val excluded = automaticExclusions() ?: return false
             var firstSnapshot = true
-            val found = announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")).firstOrNull { candidates ->
-                val available = candidates.any {
-                    it.destinationHash !in excluded && history[it.destinationHash]?.paused(nowMs()) != true &&
-                        AppDataParser.isPropagationNodeAutoSelectable(it.appData)
+            val found =
+                announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")).firstOrNull { candidates ->
+                    val available =
+                        candidates.any {
+                            it.destinationHash !in excluded &&
+                                history[it.destinationHash]?.paused(nowMs()) != true &&
+                                AppDataParser.isPropagationNodeAutoSelectable(it.appData)
+                        }
+                    // An already available candidate means the prior round exhausted its budget
+                    // or the router was unavailable. Avoid a tight retry loop on the same snapshot.
+                    if (firstSnapshot && available) delay(30_000L)
+                    firstSnapshot = false
+                    available
                 }
-                // An already available candidate means the prior round exhausted its budget
-                // or the router was unavailable. Avoid a tight retry loop on the same snapshot.
-                if (firstSnapshot && available) delay(30_000L)
-                firstSnapshot = false
-                available
-            }
             return found != null
         }
 
@@ -1356,26 +1384,32 @@ class PropagationNodeManager
             executeSync(manual = !silent, scheduled = false, expected = relay.destinationHash)
         }
 
-        private fun executeSync(manual: Boolean, scheduled: Boolean, expected: String? = null) {
+        private fun executeSync(
+            manual: Boolean,
+            scheduled: Boolean,
+            expected: String? = null,
+        ) {
             if (!_isSyncing.compareAndSet(false, true)) return
             _syncProgress.value = SyncProgress.Starting
-            val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                var preferredFailure: Pair<String, PropagationState>? = null
-                val result = try {
-                    retrieve(scheduled, expected) { hash, state -> preferredFailure = hash to state }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (e: Exception) {
-                    Log.w(TAG, "Propagation retrieval failed", e)
-                    SyncResult.Error(e.toUiMessage(R.string.error_unknown))
-                } finally {
-                    if (_syncProgress.value !is SyncProgress.Complete) _syncProgress.value = SyncProgress.Idle
-                    _isSyncing.value = false
+            val job =
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    var preferredFailure: Pair<String, PropagationState>? = null
+                    val result =
+                        try {
+                            retrieve(scheduled, expected) { hash, state -> preferredFailure = hash to state }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Propagation retrieval failed", e)
+                            SyncResult.Error(e.toUiMessage(R.string.error_unknown))
+                        } finally {
+                            if (_syncProgress.value !is SyncProgress.Complete) _syncProgress.value = SyncProgress.Idle
+                            _isSyncing.value = false
+                        }
+                    // The preferred writer can immediately start a new retrieval on its replacement.
+                    preferredFailure?.let { (hash, state) -> recordSyncFailureAndScheduleRetry(hash, state) }
+                    if (manual) _manualSyncResult.emit(result)
                 }
-                // The preferred writer can immediately start a new retrieval on its replacement.
-                preferredFailure?.let { (hash, state) -> recordSyncFailureAndScheduleRetry(hash, state) }
-                if (manual) _manualSyncResult.emit(result)
-            }
             retrievalJob = job
         }
 
@@ -1404,13 +1438,20 @@ class PropagationNodeManager
             }
         }
 
-        private suspend fun ownsAutomaticRelay(identity: String, hash: String?, excluded: Set<String>): Boolean =
+        private suspend fun ownsAutomaticRelay(
+            identity: String,
+            hash: String?,
+            excluded: Set<String>,
+        ): Boolean =
             rnsCore.networkStatus.value is NetworkStatus.READY &&
                 contactRepository.activeIdentityHash() == identity &&
-                currentRelayHashFromDb() == hash && automaticExclusions() == excluded
+                currentRelayHashFromDb() == hash &&
+                automaticExclusions() == excluded
 
-        private suspend fun canAttemptRelay(count: Int, scheduled: Boolean): Boolean =
-            count == 0 || (scheduled && count < AutomaticRelayHealth.MAX_ATTEMPTS && settingsRepository.getAutoRetrieveEnabled())
+        private suspend fun canAttemptRelay(
+            count: Int,
+            scheduled: Boolean,
+        ): Boolean = count == 0 || (scheduled && count < AutomaticRelayHealth.MAX_ATTEMPTS && settingsRepository.getAutoRetrieveEnabled())
 
         private suspend fun recoverAutomaticRelay(
             identity: String,
@@ -1422,8 +1463,11 @@ class PropagationNodeManager
             var result: SyncResult = SyncResult.NoRelay
             while (canAttemptRelay(tried.size, scheduled) && ownsAutomaticRelay(identity, initial, excluded)) {
                 val history = settingsRepository.automaticRelayHistory(identity)
-                val useCurrent = initial != null && initial !in excluded && tried.isEmpty() &&
-                    (!scheduled || history[initial]?.paused(nowMs()) != true)
+                val useCurrent =
+                    initial != null &&
+                        initial !in excluded &&
+                        tried.isEmpty() &&
+                        (!scheduled || history[initial]?.paused(nowMs()) != true)
                 val candidate = if (useCurrent) null else bestCandidate(tried + excluded, history) ?: break
                 val hash = candidate?.destinationHash ?: requireNotNull(initial)
                 tried.add(hash)
@@ -1452,39 +1496,47 @@ class PropagationNodeManager
             expected: String? = hash,
             candidate: Announce? = null,
             excluded: Set<String>? = null,
-        ): PropagationState? = routerMutex.withLock {
-            check(contactRepository.activeIdentityHash() == identity && currentRelayHashFromDb() == expected)
-            if (excluded != null) check(ownsAutomaticRelay(identity, expected, excluded))
-            rnsLxmf.setOutboundPropagationNode(HexCodec.decodeChunkedPadded(hash)).getOrThrow()
-            try {
-                val state = runTransfer()
-                if (candidate != null && state?.stateName == "complete") {
-                    checkNotNull(commitCandidate(identity, expected, candidate) {
-                        ownsAutomaticRelay(identity, expected, requireNotNull(excluded))
-                    })
-                }
-                state
-            } finally {
-                if (candidate != null) withContext(NonCancellable) {
-                    val selected = currentRelayHashFromDb()
-                    if (selected != hash && contactRepository.activeIdentityHash() == identity) {
-                        rnsLxmf.setOutboundPropagationNode(selected?.let { HexCodec.decodeChunkedPadded(it) }).getOrThrow()
+        ): PropagationState? =
+            routerMutex.withLock {
+                check(contactRepository.activeIdentityHash() == identity && currentRelayHashFromDb() == expected)
+                if (excluded != null) check(ownsAutomaticRelay(identity, expected, excluded))
+                rnsLxmf.setOutboundPropagationNode(HexCodec.decodeChunkedPadded(hash)).getOrThrow()
+                try {
+                    val state = runTransfer()
+                    if (candidate != null && state?.stateName == "complete") {
+                        checkNotNull(
+                            commitCandidate(identity, expected, candidate) {
+                                ownsAutomaticRelay(identity, expected, requireNotNull(excluded))
+                            },
+                        )
+                    }
+                    state
+                } finally {
+                    if (candidate != null) {
+                        withContext(NonCancellable) {
+                            val selected = currentRelayHashFromDb()
+                            if (selected != hash && contactRepository.activeIdentityHash() == identity) {
+                                rnsLxmf.setOutboundPropagationNode(selected?.let { HexCodec.decodeChunkedPadded(it) }).getOrThrow()
+                            }
+                        }
                     }
                 }
             }
-        }
 
         // Shared progress replays terminal states without an attempt ID. Only use fresh reads.
         private suspend fun runTransfer(): PropagationState? {
             var terminal: PropagationState? = null
             try {
-                terminal = withTimeoutOrNull(syncTimeoutMs) {
-                    pollUntilTerminal(rnsLxmf.requestMessagesFromPropagationNode().getOrThrow())
-                }
+                terminal =
+                    withTimeoutOrNull(syncTimeoutMs) {
+                        pollUntilTerminal(rnsLxmf.requestMessagesFromPropagationNode().getOrThrow())
+                    }
                 return terminal
             } finally {
-                if (terminal == null) withContext(NonCancellable) {
-                    rnsLxmf.cancelMessageSync().getOrThrow()
+                if (terminal == null) {
+                    withContext(NonCancellable) {
+                        rnsLxmf.cancelMessageSync().getOrThrow()
+                    }
                 }
             }
         }
@@ -1504,7 +1556,10 @@ class PropagationNodeManager
             return state
         }
 
-        private suspend fun completeSync(hash: String, received: Int): SyncResult {
+        private suspend fun completeSync(
+            hash: String,
+            received: Int,
+        ): SyncResult {
             if (received > 0) {
                 _syncProgress.value = SyncProgress.Complete
                 scope.launch {

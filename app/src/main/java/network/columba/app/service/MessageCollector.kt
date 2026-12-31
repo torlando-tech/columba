@@ -1,4 +1,5 @@
 @file:Suppress("ThrowsCount") // Cancellation must be rethrown from each nested collector.
+
 package network.columba.app.service
 
 import android.util.Log
@@ -21,16 +22,16 @@ import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import network.columba.app.data.db.dao.MessageDao
-import network.columba.app.data.db.dao.PendingNotificationMessage
 import network.columba.app.data.db.dao.PeerIconDao
+import network.columba.app.data.db.dao.PendingNotificationMessage
 import network.columba.app.data.db.entity.ContactStatus
 import network.columba.app.data.db.entity.PeerIconEntity
 import network.columba.app.data.model.InterfaceType
 import network.columba.app.data.repository.AnnounceRepository
-import network.columba.app.data.util.HashUtils
 import network.columba.app.data.repository.ContactRepository
 import network.columba.app.data.repository.ConversationRepository
 import network.columba.app.data.repository.IdentityRepository
+import network.columba.app.data.util.HashUtils
 import network.columba.app.notifications.NotificationHelper
 import network.columba.app.rns.api.RnsCore
 import network.columba.app.rns.api.RnsLxmf
@@ -42,8 +43,6 @@ import network.columba.app.rns.api.util.PropagationTransferLimitParser
 import network.columba.app.rns.api.util.ThreadFieldCodec
 import network.columba.app.rns.api.util.toHex
 import network.columba.app.rns.host.util.PeerNameResolver
-import network.columba.app.telemetry.MemoryDiagnosticCounter
-import network.columba.app.telemetry.MemoryDiagnostics
 import network.columba.app.ui.model.parseReplyToFromFields
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -120,10 +119,6 @@ class MessageCollector
         // Message id -> earliest wall-clock time its notification may be retried after a
         // failed post (see NOTIFICATION_RETRY_BACKOFF_MS).
         private val notificationRetryAfter = ConcurrentHashMap<String, Long>()
-
-        init {
-            MemoryDiagnostics.registerCounter(MemoryDiagnosticCounter.PEER_NAMES) { peerNames.size }
-        }
 
         // Statistics for monitoring
         private val _messagesCollected = MutableStateFlow(0)
@@ -262,121 +257,159 @@ class MessageCollector
             messageCollectionJob = scope.launch { collectIncomingMessages() }
 
             // Also observe announces to build peer name mapping, store public keys, and persist to database
-            announceCollectionJob = scope.launch {
-                try {
-                    rnsCore.observeAnnounces().collect { announce ->
-                        val peerHash = announce.destinationHash.toHex()
-                        val publicKey = announce.identity.publicKey
-                        if (publicKey.isEmpty()) {
-                            Log.d(TAG, "Ignoring announce without validated public key (${peerHash.take(16)})")
-                            return@collect
-                        }
-
-                        val activeIdentity =
-                            try {
-                                identityRepository.getActiveIdentitySync()
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                Log.w(TAG, "Could not read active identity for announce (${peerHash.take(16)})", e)
+            announceCollectionJob =
+                scope.launch {
+                    try {
+                        rnsCore.observeAnnounces().collect { announce ->
+                            val peerHash = announce.destinationHash.toHex()
+                            val publicKey = announce.identity.publicKey
+                            if (publicKey.isEmpty()) {
+                                Log.d(TAG, "Ignoring announce without validated public key (${peerHash.take(16)})")
                                 return@collect
                             }
-                        if (activeIdentity != null) {
-                            val blocked =
+
+                            val activeIdentity =
                                 try {
-                                    conversationRepository.isBlockedPeer(peerHash, activeIdentity.identityHash)
+                                    identityRepository.getActiveIdentitySync()
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
-                                    Log.w(TAG, "Could not check blocked status for announce (${peerHash.take(16)})", e)
-                                    false
+                                    Log.w(TAG, "Could not read active identity for announce (${peerHash.take(16)})", e)
+                                    return@collect
                                 }
-                            if (blocked) {
-                                Log.d(TAG, "Ignoring announce from blocked peer (${peerHash.take(16)})")
-                                return@collect
-                            }
-                        }
-
-                        // Peer identities are keyed by the identity hash derived from the
-                        // validated public key, never by the destination hash.
-                        val identityHash = HashUtils.computeIdentityHash(publicKey)
-                        Log.d(TAG, "Processing announce: destHash=${peerHash.take(16)}, identityHash=${identityHash.take(16)}")
-
-                        val appData = announce.appData
-                        val parsedName =
-                            announce.displayName
-                                ?: appData?.let {
-                                    AppDataParser.parseDisplayName(it, announce.aspect.orEmpty())
-                                }
-                        val incomingPeerName = parsedName?.takeIf(PeerNameResolver::isValidPeerName)
-                        val peerName = incomingPeerName ?: PeerNameResolver.formatHashAsFallback(peerHash)
-
-                        // Cache and update peer name if successfully extracted.
-                        if (incomingPeerName != null) {
-                            peerNames[peerHash] = incomingPeerName
-                            Log.d(TAG, "Learned peer name for ${peerHash.take(16)}")
-
-                            // Update existing conversation with the new name. A failed
-                            // conversation write must not terminate announce fallback.
-                            try {
-                                conversationRepository.updatePeerNameForActiveIdentity(peerHash, incomingPeerName)
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                Log.w(TAG, "Could not update peer name for conversation (${peerHash.take(16)})", e)
-                            }
-                        }
-
-                        val existingAnnounce =
-                            try {
-                                announceRepository.getAnnounce(peerHash)
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                Log.w(TAG, "Could not read existing announce (${peerHash.take(16)})", e)
-                                null
-                            }
-                        val effectivePeerName =
-                            incomingPeerName
-                                ?: existingAnnounce?.peerName?.takeIf(PeerNameResolver::isValidPeerName)
-                                ?: peerName
-                        val isPropagationNode =
-                            announce.nodeType == NodeType.PROPAGATION_NODE ||
-                                announce.aspect == Aspects.LXMF_PROPAGATION
-                        val parsedTransferLimitKb =
-                            if (isPropagationNode) {
-                                PropagationTransferLimitParser.parsePropagationTransferLimitKb(appData)
-                            } else {
-                                null
-                            }
-                        val hasPacketHash = announce.announcePacketHash?.isNotEmpty() == true
-                        val eligiblePacket = !announce.isPathResponse && hasPacketHash
-                        val packetHashHex = announce.announcePacketHash?.toHex()
-                        val packetAlreadyAdmitted =
-                            eligiblePacket &&
-                                packetHashHex != null &&
-                                try {
-                                    conversationRepository.isAnnouncePacketAdmitted("announce:$packetHashHex")
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    Log.w(TAG, "Could not read announce admission (${peerHash.take(16)})", e)
-                                    false
-                                }
-                        val staleObservation =
-                            existingAnnounce != null &&
-                                announce.timestamp < existingAnnounce.lastSeenTimestamp
-                        val metadataOnlyObservation = announce.isPathResponse || !hasPacketHash
-                        val metadataMayAdvance =
-                            metadataOnlyObservation &&
-                                (existingAnnounce == null || announce.timestamp > existingAnnounce.lastSeenTimestamp)
-
-                        if (!packetAlreadyAdmitted && !staleObservation) {
-                            if (metadataOnlyObservation) {
-                                if (metadataMayAdvance) {
+                            if (activeIdentity != null) {
+                                val blocked =
                                     try {
-                                        conversationRepository.updatePeerPublicKey(identityHash, publicKey, 0L)
-                                        announceRepository.saveAnnounceMetadata(
+                                        conversationRepository.isBlockedPeer(peerHash, activeIdentity.identityHash)
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        Log.w(TAG, "Could not check blocked status for announce (${peerHash.take(16)})", e)
+                                        false
+                                    }
+                                if (blocked) {
+                                    Log.d(TAG, "Ignoring announce from blocked peer (${peerHash.take(16)})")
+                                    return@collect
+                                }
+                            }
+
+                            // Peer identities are keyed by the identity hash derived from the
+                            // validated public key, never by the destination hash.
+                            val identityHash = HashUtils.computeIdentityHash(publicKey)
+                            Log.d(TAG, "Processing announce: destHash=${peerHash.take(16)}, identityHash=${identityHash.take(16)}")
+
+                            val appData = announce.appData
+                            val parsedName =
+                                announce.displayName
+                                    ?: appData?.let {
+                                        AppDataParser.parseDisplayName(it, announce.aspect.orEmpty())
+                                    }
+                            val incomingPeerName = parsedName?.takeIf(PeerNameResolver::isValidPeerName)
+                            val peerName = incomingPeerName ?: PeerNameResolver.formatHashAsFallback(peerHash)
+
+                            // Cache and update peer name if successfully extracted.
+                            if (incomingPeerName != null) {
+                                peerNames[peerHash] = incomingPeerName
+                                Log.d(TAG, "Learned peer name for ${peerHash.take(16)}")
+
+                                // Update existing conversation with the new name. A failed
+                                // conversation write must not terminate announce fallback.
+                                try {
+                                    conversationRepository.updatePeerNameForActiveIdentity(peerHash, incomingPeerName)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    Log.w(TAG, "Could not update peer name for conversation (${peerHash.take(16)})", e)
+                                }
+                            }
+
+                            val existingAnnounce =
+                                try {
+                                    announceRepository.getAnnounce(peerHash)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    Log.w(TAG, "Could not read existing announce (${peerHash.take(16)})", e)
+                                    null
+                                }
+                            val effectivePeerName =
+                                incomingPeerName
+                                    ?: existingAnnounce?.peerName?.takeIf(PeerNameResolver::isValidPeerName)
+                                    ?: peerName
+                            val isPropagationNode =
+                                announce.nodeType == NodeType.PROPAGATION_NODE ||
+                                    announce.aspect == Aspects.LXMF_PROPAGATION
+                            val parsedTransferLimitKb =
+                                if (isPropagationNode) {
+                                    PropagationTransferLimitParser.parsePropagationTransferLimitKb(appData)
+                                } else {
+                                    null
+                                }
+                            val hasPacketHash = announce.announcePacketHash?.isNotEmpty() == true
+                            val eligiblePacket = !announce.isPathResponse && hasPacketHash
+                            val packetHashHex = announce.announcePacketHash?.toHex()
+                            val packetAlreadyAdmitted =
+                                eligiblePacket &&
+                                    packetHashHex != null &&
+                                    try {
+                                        conversationRepository.isAnnouncePacketAdmitted("announce:$packetHashHex")
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        Log.w(TAG, "Could not read announce admission (${peerHash.take(16)})", e)
+                                        false
+                                    }
+                            val staleObservation =
+                                existingAnnounce != null &&
+                                    announce.timestamp < existingAnnounce.lastSeenTimestamp
+                            val metadataOnlyObservation = announce.isPathResponse || !hasPacketHash
+                            val metadataMayAdvance =
+                                metadataOnlyObservation &&
+                                    (existingAnnounce == null || announce.timestamp > existingAnnounce.lastSeenTimestamp)
+
+                            if (!packetAlreadyAdmitted && !staleObservation) {
+                                if (metadataOnlyObservation) {
+                                    if (metadataMayAdvance) {
+                                        try {
+                                            conversationRepository.updatePeerPublicKey(identityHash, publicKey, 0L)
+                                            announceRepository.saveAnnounceMetadata(
+                                                destinationHash = peerHash,
+                                                peerName = incomingPeerName,
+                                                publicKey = publicKey,
+                                                appData = appData,
+                                                hops = announce.hops,
+                                                timestamp = announce.timestamp,
+                                                nodeType = announce.nodeType.name,
+                                                receivingInterface = announce.receivingInterface,
+                                                receivingInterfaceType =
+                                                    InterfaceType.fromName(announce.receivingInterface).storageName,
+                                                aspect = announce.aspect,
+                                                stampCost = announce.stampCost,
+                                                stampCostFlexibility = announce.stampCostFlexibility,
+                                                peeringCost = announce.peeringCost,
+                                                propagationTransferLimitKb = parsedTransferLimitKb,
+                                            )
+                                            Log.d(TAG, "Persisted announce metadata (fallback): ${peerHash.take(16)}")
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            Log.e(TAG, "Failed to persist announce metadata (fallback)", e)
+                                        }
+                                    }
+                                } else {
+                                    try {
+                                        conversationRepository.updatePeerPublicKey(identityHash, publicKey, announce.timestamp)
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        Log.w(TAG, "Could not store public key for peer (${peerHash.take(16)})", e)
+                                    }
+
+                                    // Exact packet admission plus the repository's transactional
+                                    // freshness check avoids duplicate or stale writes without a
+                                    // wall-clock heuristic that would lose legitimate updates.
+                                    try {
+                                        announceRepository.saveAnnounce(
                                             destinationHash = peerHash,
                                             peerName = incomingPeerName,
                                             publicKey = publicKey,
@@ -393,95 +426,58 @@ class MessageCollector
                                             peeringCost = announce.peeringCost,
                                             propagationTransferLimitKb = parsedTransferLimitKb,
                                         )
-                                        Log.d(TAG, "Persisted announce metadata (fallback): ${peerHash.take(16)}")
+                                        Log.d(
+                                            TAG,
+                                            "Persisted announce to database (fallback): ${peerHash.take(16)}" +
+                                                if (parsedTransferLimitKb != null) {
+                                                    " (transfer limit: ${parsedTransferLimitKb}KB)"
+                                                } else {
+                                                    ""
+                                                },
+                                        )
                                     } catch (e: CancellationException) {
                                         throw e
                                     } catch (e: Exception) {
-                                        Log.e(TAG, "Failed to persist announce metadata (fallback)", e)
+                                        Log.e(TAG, "Failed to persist announce to database (fallback)", e)
                                     }
                                 }
-                            } else {
-                                try {
-                                    conversationRepository.updatePeerPublicKey(identityHash, publicKey, announce.timestamp)
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    Log.w(TAG, "Could not store public key for peer (${peerHash.take(16)})", e)
-                                }
+                            }
 
-                                // Exact packet admission plus the repository's transactional
-                                // freshness check avoids duplicate or stale writes without a
-                                // wall-clock heuristic that would lose legitimate updates.
-                                try {
-                                    announceRepository.saveAnnounce(
-                                        destinationHash = peerHash,
-                                        peerName = incomingPeerName,
-                                        publicKey = publicKey,
-                                        appData = appData,
-                                        hops = announce.hops,
-                                        timestamp = announce.timestamp,
-                                        nodeType = announce.nodeType.name,
-                                        receivingInterface = announce.receivingInterface,
-                                        receivingInterfaceType =
-                                            InterfaceType.fromName(announce.receivingInterface).storageName,
-                                        aspect = announce.aspect,
-                                        stampCost = announce.stampCost,
-                                        stampCostFlexibility = announce.stampCostFlexibility,
-                                        peeringCost = announce.peeringCost,
-                                        propagationTransferLimitKb = parsedTransferLimitKb,
-                                    )
-                                    Log.d(
-                                        TAG,
-                                        "Persisted announce to database (fallback): ${peerHash.take(16)}" +
-                                            if (parsedTransferLimitKb != null) {
-                                                " (transfer limit: ${parsedTransferLimitKb}KB)"
-                                            } else {
-                                                ""
-                                            },
-                                    )
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    Log.e(TAG, "Failed to persist announce to database (fallback)", e)
+                            // Check if this announce resolves a pending contact
+                            try {
+                                val pendingContact = contactRepository.getContactForActiveIdentity(peerHash)
+                                if (pendingContact?.status == ContactStatus.PENDING_IDENTITY) {
+                                    contactRepository.updateContactWithIdentity(peerHash, publicKey)
+                                    Log.i(TAG, "Resolved pending contact from announce: ${peerHash.take(16)}")
                                 }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.w(TAG, "Error checking/updating pending contact", e)
+                            }
+
+                            // Show notification for heard announce
+                            try {
+                                notificationHelper.notifyAnnounceHeard(
+                                    destinationHash = peerHash,
+                                    peerName = effectivePeerName,
+                                    hops = announce.hops,
+                                    interfaceType = InterfaceType.fromName(announce.receivingInterface),
+                                    receivingInterface = announce.receivingInterface,
+                                )
+                                Log.d(TAG, "Posted notification for announce")
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.e(TAG, "Failed to post announce notification", e)
                             }
                         }
-
-                        // Check if this announce resolves a pending contact
-                        try {
-                            val pendingContact = contactRepository.getContactForActiveIdentity(peerHash)
-                            if (pendingContact?.status == ContactStatus.PENDING_IDENTITY) {
-                                contactRepository.updateContactWithIdentity(peerHash, publicKey)
-                                Log.i(TAG, "Resolved pending contact from announce: ${peerHash.take(16)}")
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            Log.w(TAG, "Error checking/updating pending contact", e)
-                        }
-
-                        // Show notification for heard announce
-                        try {
-                            notificationHelper.notifyAnnounceHeard(
-                                destinationHash = peerHash,
-                                peerName = effectivePeerName,
-                                hops = announce.hops,
-                                interfaceType = InterfaceType.fromName(announce.receivingInterface),
-                                receivingInterface = announce.receivingInterface,
-                            )
-                            Log.d(TAG, "Posted notification for announce")
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Failed to post announce notification", e)
-                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error observing announces for names", e)
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error observing announces for names", e)
                 }
-            }
 
             notificationCollectionJob = scope.launch { observePendingNotifications() }
         }
@@ -530,8 +526,7 @@ class MessageCollector
                             .observePendingNotificationCount(identity.identityHash)
                             .map { identity.identityHash }
                     }
-                }
-                .onEach { identityHash -> reconcilePendingNotifications(identityHash) }
+                }.onEach { identityHash -> reconcilePendingNotifications(identityHash) }
                 .retryWhen { cause, attempt ->
                     if (cause is CancellationException) throw cause
                     Log.w(TAG, "Notification observation interrupted; retrying", cause)

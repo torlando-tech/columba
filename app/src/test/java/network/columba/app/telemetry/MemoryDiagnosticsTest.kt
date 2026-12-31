@@ -6,7 +6,6 @@ import io.mockk.every
 import io.mockk.mockk
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -30,72 +29,31 @@ class MemoryDiagnosticsTest {
     }
 
     @Test
-    fun `stable providers read only during consent and reenable samples current counts with clean state`() {
-        var peerCount = 99
-        var providerReads = 0
-        MemoryDiagnostics.registerCounter(MemoryDiagnosticCounter.PEER_NAMES) {
-            providerReads++
-            peerCount
-        }
-        MemoryDiagnostics.operationStarted(MemoryDiagnosticOperation.EXPORT)
-        assertEquals(emptyMap<String, Any>(), MemoryDiagnostics.snapshot())
-        assertEquals(0, platform.reads)
-        assertEquals(0, providerReads)
-
+    fun `callbacks from a revoked session cannot sample or modify a new session`() {
         MemoryDiagnostics.start(context) {}
         platform.runInitial()
-        assertEquals(128, latest()["peer_names_bucket"])
-        assertEquals(0, latest()["exports_bucket"])
-        assertEquals(1, providerReads)
-        peerCount = 200
-        MemoryDiagnostics.operationStarted(MemoryDiagnosticOperation.EXPORT)
-        platform.advance()
-        assertEquals(256, latest()["peer_names_bucket"])
-        assertEquals(1, latest()["exports_bucket"])
-        assertEquals(2, providerReads)
-
         val cancelledSample = platform.pending!!
-        val unregisteredTrim = platform.trimCallback!!
+        val staleTrim = platform.trimCallback!!
         MemoryDiagnostics.stop()
-        assertEquals(1, platform.unregisters)
-        assertEquals(null, platform.pending)
         assertEquals(emptyMap<String, Any>(), MemoryDiagnostics.snapshot())
-        val readsAtStop = platform.reads
-        peerCount = 10
         cancelledSample.run()
-        unregisteredTrim(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
-        assertEquals(readsAtStop, platform.reads)
-        assertEquals(2, providerReads)
-
-        // Registration survives stop; even a cache unchanged after reenable is measured immediately.
+        assertEquals(1, platform.reads)
         MemoryDiagnostics.start(context) {}
         platform.runInitial()
-        assertEquals(16, latest()["peer_names_bucket"])
-        assertEquals(3, providerReads)
-        assertEquals(0, latest()["exports_bucket"])
         cancelledSample.run()
-        unregisteredTrim(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+        staleTrim(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+        platform.advance()
+        assertEquals(3, platform.reads)
         assertEquals("none", latest()["trim"])
-        assertEquals(1, samples().size)
-        assertEquals(3, providerReads)
     }
 
     @Test
     fun `snapshot contains only bounded bucket and enum fields and detached chronological samples`() {
-        var processedIds = 0
-        var peerNames = 0
-        var pendingRetries = 0
-        MemoryDiagnostics.registerCounter(MemoryDiagnosticCounter.PROCESSED_MESSAGE_IDS) { processedIds }
-        MemoryDiagnostics.registerCounter(MemoryDiagnosticCounter.PEER_NAMES) { peerNames }
-        MemoryDiagnostics.registerCounter(MemoryDiagnosticCounter.PENDING_RELAY_RETRIES) { pendingRetries }
         MemoryDiagnostics.start(context) {}
         platform.runInitial()
         val firstSnapshot = samples()
         repeat(20) { index ->
             platform.used = (index % 10) * 10L * 1024 * 1024
-            processedIds = index + 1
-            peerNames = Int.MAX_VALUE
-            pendingRetries = -100
             platform.advance()
         }
         val snapshot = MemoryDiagnostics.snapshot()
@@ -114,18 +72,11 @@ class MemoryDiagnosticsTest {
                 "heap_limit_mib_bucket",
                 "heap_committed_mib_bucket",
                 "heap_usage_decile",
-                "processed_message_ids_bucket",
-                "peer_names_bucket",
-                "pending_relay_retries_bucket",
-                "exports_bucket",
-                "imports_bucket",
                 "foreground",
                 "trim",
             )
         samples().forEach { sample ->
             assertEquals(keys, sample.keys)
-            assertEquals(1_048_576, sample["peer_names_bucket"])
-            assertEquals(0, sample["pending_relay_retries_bucket"])
             assertEquals("foreground", sample["foreground"])
             assertEquals("none", sample["trim"])
             assertEquals(64, sample["heap_committed_mib_bucket"])
@@ -135,7 +86,7 @@ class MemoryDiagnosticsTest {
                     when (key) {
                         "heap_used_mib_bucket", "heap_limit_mib_bucket", "heap_committed_mib_bucket" -> 65_536
                         "uptime_minutes_bucket" -> 262_144
-                        else -> 1_048_576
+                        else -> error("unexpected bucket field: $key")
                     }
                 assertTrue(number in 0..cap)
                 assertTrue(number == 0 || number and (number - 1) == 0)
@@ -163,45 +114,6 @@ class MemoryDiagnosticsTest {
         assertEquals(0, latest()["heap_limit_mib_bucket"])
         assertEquals(0, latest()["heap_committed_mib_bucket"])
         assertEquals(0, latest()["heap_usage_decile"])
-    }
-
-    @Test
-    fun `nested imports and exports remain active until all completions and never underflow`() {
-        MemoryDiagnostics.start(context) {}
-        val exportTickets = List(3) { MemoryDiagnostics.operationStarted(MemoryDiagnosticOperation.EXPORT) }
-        val importTickets = List(2) { MemoryDiagnostics.operationStarted(MemoryDiagnosticOperation.IMPORT) }
-        MemoryDiagnostics.operationFinished(MemoryDiagnosticOperation.EXPORT, exportTickets.first())
-        MemoryDiagnostics.operationFinished(MemoryDiagnosticOperation.IMPORT, importTickets.first())
-        platform.advance()
-        assertEquals(2, latest()["exports_bucket"])
-        assertEquals(1, latest()["imports_bucket"])
-        repeat(5) {
-            MemoryDiagnostics.operationFinished(MemoryDiagnosticOperation.EXPORT, exportTickets.last())
-            MemoryDiagnostics.operationFinished(MemoryDiagnosticOperation.IMPORT, importTickets.last())
-        }
-        platform.advance()
-        assertEquals(0, latest()["exports_bucket"])
-        assertEquals(0, latest()["imports_bucket"])
-    }
-
-    @Test
-    fun `old consent session completion cannot decrement newly enabled operations`() {
-        val disabledTicket = MemoryDiagnostics.operationStarted(MemoryDiagnosticOperation.EXPORT)
-        assertEquals(0L, disabledTicket)
-        MemoryDiagnostics.start(context) {}
-        val oldTicket = MemoryDiagnostics.operationStarted(MemoryDiagnosticOperation.EXPORT)
-        assertTrue(oldTicket > 0L)
-        MemoryDiagnostics.stop()
-        MemoryDiagnostics.start(context) {}
-        val newTicket = MemoryDiagnostics.operationStarted(MemoryDiagnosticOperation.EXPORT)
-        assertTrue(newTicket > oldTicket)
-        MemoryDiagnostics.operationFinished(MemoryDiagnosticOperation.EXPORT, oldTicket)
-        MemoryDiagnostics.operationFinished(MemoryDiagnosticOperation.EXPORT, disabledTicket)
-        platform.advance()
-        assertEquals(1, latest()["exports_bucket"])
-        MemoryDiagnostics.operationFinished(MemoryDiagnosticOperation.EXPORT, newTicket)
-        platform.advance()
-        assertEquals(0, latest()["exports_bucket"])
     }
 
     @Test
@@ -295,65 +207,6 @@ class MemoryDiagnosticsTest {
         // The test platform is injected: stop must not release it (release is for the
         // production sampler thread; an off/on cycle then reuses the fake unchanged).
         assertEquals(0, platform.releases)
-    }
-
-    @Test
-    fun `missing and failing providers remain unknown independently and can recover`() {
-        var processedIds = 0
-        var fail = false
-        MemoryDiagnostics.start(context) {}
-        platform.runInitial()
-        assertFalse(latest().containsKey("processed_message_ids_bucket"))
-        MemoryDiagnostics.registerCounter(MemoryDiagnosticCounter.PROCESSED_MESSAGE_IDS) {
-            check(!fail) { "sensitive callback detail must not escape" }
-            processedIds
-        }
-        platform.advance()
-        assertEquals(0, latest()["processed_message_ids_bucket"])
-        assertFalse(samples().first().containsKey("processed_message_ids_bucket"))
-        assertFalse(latest().containsKey("peer_names_bucket"))
-        assertFalse(latest().containsKey("pending_relay_retries_bucket"))
-        var peerNames = 13
-        MemoryDiagnostics.registerCounter(MemoryDiagnosticCounter.PEER_NAMES) { peerNames }
-        fail = true
-        platform.advance()
-        assertFalse(latest().containsKey("processed_message_ids_bucket"))
-        assertEquals(16, latest()["peer_names_bucket"])
-        assertEquals(3, latest()["heap_usage_decile"])
-        fail = false
-        processedIds = 5
-        peerNames = 33
-        platform.advance()
-        assertEquals(8, latest()["processed_message_ids_bucket"])
-        assertEquals(64, latest()["peer_names_bucket"])
-    }
-
-    @Test
-    fun `concurrent operations do not lose starts or completions`() {
-        MemoryDiagnostics.start(context) {}
-        val started = java.util.concurrent.CountDownLatch(4)
-        val finish = java.util.concurrent.CountDownLatch(1)
-        val workers =
-            List(4) {
-                Thread {
-                    var ticket = 0L
-                    repeat(200) { ticket = MemoryDiagnostics.operationStarted(MemoryDiagnosticOperation.IMPORT) }
-                    started.countDown()
-                    finish.await()
-                    repeat(200) { MemoryDiagnostics.operationFinished(MemoryDiagnosticOperation.IMPORT, ticket) }
-                }.also { it.start() }
-            }
-        try {
-            assertTrue(started.await(10, java.util.concurrent.TimeUnit.SECONDS))
-            platform.advance()
-            assertEquals(1024, latest()["imports_bucket"])
-        } finally {
-            finish.countDown()
-            workers.forEach { it.join(10_000) }
-        }
-        assertTrue(workers.none { it.isAlive })
-        platform.advance()
-        assertEquals(0, latest()["imports_bucket"])
     }
 
     @Test

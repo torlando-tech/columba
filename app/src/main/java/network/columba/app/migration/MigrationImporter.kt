@@ -12,6 +12,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import network.columba.app.R
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.data.crypto.IdentityKeyEncryptor
 import network.columba.app.data.crypto.WrongPasswordException
 import network.columba.app.data.database.InterfaceDatabase
@@ -24,11 +25,10 @@ import network.columba.app.data.db.entity.ConversationEntity
 import network.columba.app.data.db.entity.CustomThemeEntity
 import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.data.db.entity.MessageEntity
-import network.columba.app.data.db.entity.PeerIdentityEntity
 import network.columba.app.data.db.entity.ThreadEntity
+import network.columba.app.data.db.entity.PeerIdentityEntity
 import network.columba.app.data.model.InterfaceType
 import network.columba.app.data.util.HashUtils
-import network.columba.app.domain.util.HexCodec
 import network.columba.app.repository.SettingsRepository
 import network.columba.app.service.PropagationNodeManager
 import network.columba.app.viewmodel.UiMessage
@@ -61,10 +61,8 @@ class MigrationImporter
             private const val TAG = "MigrationImporter"
             private const val MANIFEST_FILENAME = "manifest.json"
             private const val ATTACHMENTS_PREFIX = "attachments/"
-
             /** Upper bound on the `peerHash IN (...)` list of one preview repair. */
             private const val PREVIEW_REPAIR_CHUNK = 500
-
             /**
              * Staged import bundle files (local plaintext ZIPs) live here
              * while an import is in progress; [importData] removes the staged
@@ -229,80 +227,80 @@ class MigrationImporter
             importPassword: CharArray?,
         ): ImportResult {
             return try {
-                if (bundle.version > MigrationBundle.CURRENT_VERSION) {
-                    return ImportResult.Error(
-                        UiMessage.Text(R.string.migration_file_newer_version, listOf(bundle.version)),
-                    )
-                }
-
-                // Check minimum supported version for backwards compatibility
-                if (bundle.version < MigrationBundle.MINIMUM_VERSION) {
-                    return ImportResult.Error(
-                        UiMessage.Text(
-                            R.string.migration_file_old_version,
-                            listOf(bundle.version, MigrationBundle.MINIMUM_VERSION),
-                        ),
-                    )
-                }
-
-                if (bundle.version < 8 && bundle.callHistoryDeletions.isNotEmpty()) {
-                    return ImportResult.Error(
-                        UiMessage.Text(R.string.migration_call_history_requires_v8),
-                    )
-                }
-
-                // Check if password is required but not provided
-                if (bundle.keysEncrypted && importPassword == null) {
-                    return ImportResult.Error(
-                        UiMessage.Text(R.string.migration_password_required),
-                    )
-                }
-                onProgress(0.1f)
-
-                // Track successfully imported identities to filter dependent data
-                val importedIdentityHashes = mutableSetOf<String>()
-
-                // Wrap main database operations in a transaction for atomicity
-                val txResult =
-                    database.withTransaction {
-                        importDatabaseData(bundle, importedIdentityHashes, onProgress, importPassword)
+                    if (bundle.version > MigrationBundle.CURRENT_VERSION) {
+                        return ImportResult.Error(
+                            UiMessage.Text(R.string.migration_file_newer_version, listOf(bundle.version)),
+                        )
                     }
 
-                // Interface database is separate, import outside main transaction
-                val interfacesImported = importInterfaces(bundle.interfaces)
-                onProgress(0.86f)
+                    // Check minimum supported version for backwards compatibility
+                    if (bundle.version < MigrationBundle.MINIMUM_VERSION) {
+                        return ImportResult.Error(
+                            UiMessage.Text(
+                                R.string.migration_file_old_version,
+                                listOf(bundle.version, MigrationBundle.MINIMUM_VERSION),
+                            ),
+                        )
+                    }
 
-                if (bundle.attachmentManifest.isNotEmpty()) importAttachments(stagedFile)
-                onProgress(0.90f)
+                    if (bundle.version < 8 && bundle.callHistoryDeletions.isNotEmpty()) {
+                        return ImportResult.Error(
+                            UiMessage.Text(R.string.migration_call_history_requires_v8),
+                        )
+                    }
 
-                importRatchets(bundle.ratchetFiles)
-                onProgress(0.93f)
+                    // Check if password is required but not provided
+                    if (bundle.keysEncrypted && importPassword == null) {
+                        return ImportResult.Error(
+                            UiMessage.Text(R.string.migration_password_required),
+                        )
+                    }
+                    onProgress(0.1f)
 
-                importSettings(bundle.settings, txResult.themeIdMap)
-                onProgress(0.95f)
+                    // Track successfully imported identities to filter dependent data
+                    val importedIdentityHashes = mutableSetOf<String>()
 
-                // Restore relay settings after both the DB transaction and settings import
-                // so DataStore writes are never inside a Room transaction scope.
-                restoreRelaySettings(txResult.restoredRelayHash)
-                onProgress(1.0f)
+                    // Wrap main database operations in a transaction for atomicity
+                    val txResult =
+                        database.withTransaction {
+                            importDatabaseData(bundle, importedIdentityHashes, onProgress, importPassword)
+                        }
 
-                Log.i(TAG, "Migration import complete")
-                ImportResult.Success(
-                    identitiesImported = txResult.identitiesImported,
-                    messagesImported = txResult.messagesImported,
-                    contactsImported = txResult.contactsImported,
-                    announcesImported = txResult.announcesImported,
-                    peerIdentitiesImported = txResult.peerIdentitiesImported,
-                    interfacesImported = interfacesImported,
-                    customThemesImported = txResult.customThemesImported,
-                    callHistoryImported = txResult.callHistoryImported,
-                    callHistoryConflictsSkipped = txResult.callHistoryConflictsSkipped,
-                )
-            } catch (e: Exception) {
-                Log.e(TAG, "Migration import failed", e)
-                ImportResult.Error(UiMessage.Text(R.string.migration_import_failed, listOf(e.message ?: "null")), e)
+                    // Interface database is separate, import outside main transaction
+                    val interfacesImported = importInterfaces(bundle.interfaces)
+                    onProgress(0.86f)
+
+                    if (bundle.attachmentManifest.isNotEmpty()) importAttachments(stagedFile)
+                    onProgress(0.90f)
+
+                    importRatchets(bundle.ratchetFiles)
+                    onProgress(0.93f)
+
+                    importSettings(bundle.settings, txResult.themeIdMap)
+                    onProgress(0.95f)
+
+                    // Restore relay settings after both the DB transaction and settings import
+                    // so DataStore writes are never inside a Room transaction scope.
+                    restoreRelaySettings(txResult.restoredRelayHash)
+                    onProgress(1.0f)
+
+                    Log.i(TAG, "Migration import complete")
+                    ImportResult.Success(
+                        identitiesImported = txResult.identitiesImported,
+                        messagesImported = txResult.messagesImported,
+                        contactsImported = txResult.contactsImported,
+                        announcesImported = txResult.announcesImported,
+                        peerIdentitiesImported = txResult.peerIdentitiesImported,
+                        interfacesImported = interfacesImported,
+                        customThemesImported = txResult.customThemesImported,
+                        callHistoryImported = txResult.callHistoryImported,
+                        callHistoryConflictsSkipped = txResult.callHistoryConflictsSkipped,
+                    )
+                } catch (e: Exception) {
+                    Log.e(TAG, "Migration import failed", e)
+                    ImportResult.Error(UiMessage.Text(R.string.migration_import_failed, listOf(e.message ?: "null")), e)
+                }
             }
-        }
 
         /**
          * Helper data class to return multiple values from transaction block.

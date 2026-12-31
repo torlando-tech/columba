@@ -5,20 +5,20 @@ import android.net.Uri
 import android.util.Base64
 import android.util.Log
 import androidx.core.content.FileProvider
+import network.columba.app.R
+import network.columba.app.domain.util.HexCodec
+import network.columba.app.data.crypto.IdentityKeyEncryptor
+import network.columba.app.data.crypto.IdentityKeyProvider
+import network.columba.app.data.database.InterfaceDatabase
+import network.columba.app.data.db.ColumbaDatabase
+import network.columba.app.repository.SettingsRepository
+import network.columba.app.viewmodel.UiMessage
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToStream
-import network.columba.app.R
-import network.columba.app.data.crypto.IdentityKeyEncryptor
-import network.columba.app.data.crypto.IdentityKeyProvider
-import network.columba.app.data.database.InterfaceDatabase
-import network.columba.app.data.db.ColumbaDatabase
-import network.columba.app.domain.util.HexCodec
-import network.columba.app.repository.SettingsRepository
-import network.columba.app.viewmodel.UiMessage
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -243,6 +243,7 @@ class MigrationExporter
                 )
             }
 
+
         private suspend fun exportContactsForIdentity(identityHash: String): List<ContactExport> =
             database.contactDao().getAllContactsSync(identityHash).map { contact ->
                 ContactExport(
@@ -261,8 +262,10 @@ class MigrationExporter
                 )
             }
 
-        private suspend fun exportIdentities(identities: List<network.columba.app.data.db.entity.LocalIdentityEntity>): List<IdentityExport> =
-            identities.map { identity ->
+        private suspend fun exportIdentities(
+            identities: List<network.columba.app.data.db.entity.LocalIdentityEntity>,
+        ): List<IdentityExport> {
+            return identities.map { identity ->
                 if (identity.keyEncryptionVersion == IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt()) {
                     // Password-protected (v3): export the portable password
                     // blob AS-IS. The device layer peels without the password,
@@ -277,13 +280,12 @@ class MigrationExporter
                         displayName = identity.displayName,
                         destinationHash = identity.destinationHash,
                         keyData = "",
-                        encryptedKeyData =
-                            storedBlob?.let {
-                                Base64.encodeToString(
-                                    keyEncryptor.peelToPortableEncrypted(it),
-                                    Base64.NO_WRAP,
-                                )
-                            },
+                        encryptedKeyData = storedBlob?.let {
+                            Base64.encodeToString(
+                                keyEncryptor.peelToPortableEncrypted(it),
+                                Base64.NO_WRAP,
+                            )
+                        },
                         isKeyEncrypted = true,
                         createdTimestamp = identity.createdTimestamp,
                         lastUsedTimestamp = identity.lastUsedTimestamp,
@@ -329,13 +331,16 @@ class MigrationExporter
                     )
                 }
             }
+        }
 
         /**
          * Get decrypted key data for an identity.
          * Handles both encrypted (new) and unencrypted (legacy) storage.
          */
         @Suppress("DEPRECATION")
-        private suspend fun getDecryptedKeyData(identity: network.columba.app.data.db.entity.LocalIdentityEntity): ByteArray? {
+        private suspend fun getDecryptedKeyData(
+            identity: network.columba.app.data.db.entity.LocalIdentityEntity,
+        ): ByteArray? {
             // Try to get from encrypted storage first
             if (identity.keyEncryptionVersion > 0 && identity.encryptedKeyData != null) {
                 return try {
@@ -403,7 +408,9 @@ class MigrationExporter
             return customThemes.map { it.toExport() }
         }
 
-        private suspend fun exportCallHistory(identities: List<network.columba.app.data.db.entity.LocalIdentityEntity>): List<CallHistoryExport> {
+        private suspend fun exportCallHistory(
+            identities: List<network.columba.app.data.db.entity.LocalIdentityEntity>,
+        ): List<CallHistoryExport> {
             val records =
                 identities.flatMap { identity ->
                     database.callHistoryDao().getForExport(identity.identityHash)

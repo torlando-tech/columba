@@ -66,7 +66,7 @@ class QrScannerScreenSemanticsTest {
                 permissionRationaleRes = network.columba.app.ui.R.string.camera_permission_rationale,
                 decodeQrPayload = { null },
                 checkContactExists = { null },
-                addContactFromQrCode = { _, _ -> },
+                addContactFromQrCode = { _, _ -> true },
             ) }
         composeRule.waitForIdle()
 
@@ -95,7 +95,7 @@ class QrScannerScreenSemanticsTest {
                 permissionRationaleRes = network.columba.app.ui.R.string.camera_permission_rationale,
                 decodeQrPayload = { null },
                 checkContactExists = { null },
-                addContactFromQrCode = { _, _ -> },
+                addContactFromQrCode = { _, _ -> true },
             ) }
         composeRule.waitForIdle()
 
@@ -131,7 +131,7 @@ class QrScannerScreenSemanticsTest {
                 permissionRationaleRes = network.columba.app.ui.R.string.camera_permission_rationale,
                 decodeQrPayload = { null },
                 checkContactExists = { null },
-                addContactFromQrCode = { _, _ -> },
+                addContactFromQrCode = { _, _ -> true },
             ) }
         // Robolectric resolves ProcessCameraProvider but exposes no camera, so the bind fails: the
         // error card arrives from the CameraX listener, not from the first frame.

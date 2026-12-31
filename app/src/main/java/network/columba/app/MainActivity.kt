@@ -140,7 +140,7 @@ import network.columba.app.ui.screens.MyIdentityScreen
 import network.columba.app.ui.screens.NomadNetBrowserScreen
 import network.columba.app.ui.screens.NomadNetHomeScreen
 import network.columba.app.ui.screens.PropagationNodesScreen
-import network.columba.app.ui.screens.QrScannerScreen
+import network.columba.app.navigation.QrScannerBinding
 import network.columba.app.ui.screens.SettingsScreen
 import network.columba.app.ui.screens.ThemeEditorScreen
 import network.columba.app.ui.screens.ThemeManagementScreen
@@ -175,7 +175,6 @@ import network.columba.app.viewmodel.NomadNetSitesViewModel
 import network.columba.app.viewmodel.TcpClientWizardViewModel
 import network.columba.app.viewmodel.MessagingViewModel
 import network.columba.app.viewmodel.ChatsViewModel
-import network.columba.app.viewmodel.ContactsViewModel
 import network.columba.app.util.CrashReport
 import network.columba.app.util.DeviceInfoUtil
 import network.columba.app.util.SystemInfo
@@ -185,7 +184,6 @@ import network.columba.app.viewmodel.IdentityViewModel
 import network.columba.app.viewmodel.IdentityUnlockViewModel
 import network.columba.app.viewmodel.MapViewModel
 import network.columba.app.service.LocalHotspotManager
-import network.columba.app.util.CameraPermissionManager
 import network.columba.app.viewmodel.AnnounceFilterUiState
 import network.columba.app.viewmodel.AnnounceRowEdit
 import network.columba.app.viewmodel.ApkSharingViewModel
@@ -2976,29 +2974,7 @@ fun ColumbaNavigation(
                             }
 
                             appComposable(AppDestination.QR_SCANNER) {
-                                val contactsViewModel: ContactsViewModel = hiltViewModel()
-                                val qrContext = LocalContext.current
-                                QrScannerScreen(
-                                    grantedCameraPermission =
-                                        CameraPermissionManager.hasPermission(qrContext),
-                                    permissionRationaleRes = CameraPermissionManager.getPermissionRationale(),
-                                    decodeQrPayload = contactsViewModel::decodeQrCode,
-                                    checkContactExists = contactsViewModel::checkContactExists,
-                                    addContactFromQrCode = contactsViewModel::addContactFromQrCode,
-                                    onBackClick = { navController.popBackStack() },
-                                    onQrScanned = { qrData ->
-                                        // Contact addition now handled by confirmation dialog
-                                    },
-                                    onNavigateToConversation = { destinationHash ->
-                                        // Contact already exists - navigate to conversation
-                                        val contacts = contactsViewModel.contacts.value
-                                        val contact = contacts.find { it.destinationHash == destinationHash }
-                                        val peerName = contact?.displayName ?: destinationHash.take(16)
-                                        val encodedHash = Uri.encode(destinationHash)
-                                        val encodedName = Uri.encode(peerName)
-                                        navController.navigate("messaging/$encodedHash/$encodedName")
-                                    },
-                                )
+                                QrScannerBinding(navController)
                             }
 
                             appComposable(

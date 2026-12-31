@@ -52,7 +52,7 @@ class QrScannerScreenFontScaleTest : QrScannerScreenReachabilityFixture() {
                 permissionRationaleRes = network.columba.app.ui.R.string.camera_permission_rationale,
                 decodeQrPayload = { null },
                 checkContactExists = { null },
-                addContactFromQrCode = { _, _ -> },
+                addContactFromQrCode = { _, _ -> true },
                 )
             }
         }
@@ -114,7 +114,7 @@ class QrScannerScreenFontScaleTest : QrScannerScreenReachabilityFixture() {
                 permissionRationaleRes = network.columba.app.ui.R.string.camera_permission_rationale,
                 decodeQrPayload = { null },
                 checkContactExists = { null },
-                addContactFromQrCode = { _, _ -> },
+                addContactFromQrCode = { _, _ -> true },
                 )
             }
         }

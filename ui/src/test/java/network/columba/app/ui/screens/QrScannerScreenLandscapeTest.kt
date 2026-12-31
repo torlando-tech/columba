@@ -51,7 +51,7 @@ class QrScannerScreenLandscapeTest : QrScannerScreenReachabilityFixture() {
             permissionRationaleRes = network.columba.app.ui.R.string.camera_permission_rationale,
             decodeQrPayload = { null },
             checkContactExists = { null },
-            addContactFromQrCode = { _, _ -> },
+            addContactFromQrCode = { _, _ -> true },
             )
         }
         composeRule.waitUntil(timeoutMillis = 10_000) {
@@ -86,7 +86,7 @@ class QrScannerScreenLandscapeTest : QrScannerScreenReachabilityFixture() {
                 permissionRationaleRes = network.columba.app.ui.R.string.camera_permission_rationale,
                 decodeQrPayload = { null },
                 checkContactExists = { null },
-                addContactFromQrCode = { _, _ -> },
+                addContactFromQrCode = { _, _ -> true },
             ) }
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithText(CAMERA_UNAVAILABLE_MESSAGE).fetchSemanticsNodes().isNotEmpty()
@@ -106,7 +106,7 @@ class QrScannerScreenLandscapeTest : QrScannerScreenReachabilityFixture() {
                 permissionRationaleRes = network.columba.app.ui.R.string.camera_permission_rationale,
                 decodeQrPayload = { null },
                 checkContactExists = { null },
-                addContactFromQrCode = { _, _ -> },
+                addContactFromQrCode = { _, _ -> true },
             ) }
         composeRule.waitForIdle()
 

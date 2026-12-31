@@ -105,6 +105,20 @@ class ContactsViewModelTest {
     // ========== StateFlow Tests ==========
 
     @Test
+    fun `scanner waits for the saved contact and rejects an invalid payload or failed write`() =
+        runTest {
+            val hash = "ab".repeat(16)
+            val payload = "lxma://$hash:${"cd".repeat(64)}"
+            coEvery { contactRepository.addContactFromQrCode(hash, any(), "Mira", "owner") } returnsMany
+                listOf(Result.failure(IllegalStateException("identity changed")), Result.success(Unit))
+
+            assertTrue(!viewModel.saveScannedContact("invalid", "Mira", "owner"))
+            assertTrue(!viewModel.saveScannedContact(payload, "Mira", "owner"))
+            assertTrue(viewModel.saveScannedContact(payload, "Mira", "owner"))
+            coVerify(exactly = 2) { contactRepository.addContactFromQrCode(hash, any(), "Mira", "owner") }
+        }
+
+    @Test
     fun `contact enrichment only runs with a screen subscriber`() =
         runTest {
             advanceUntilIdle()

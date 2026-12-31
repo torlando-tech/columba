@@ -127,12 +127,12 @@ internal fun <T> initializeCameraProvider(
 fun QrScannerScreen(
     onBackClick: () -> Unit = {},
     onQrScanned: (qrData: String) -> Unit = {},
-    onNavigateToConversation: (destinationHash: String) -> Unit = {},
+    onNavigateToConversation: ((destinationHash: String, name: String?) -> Unit)? = null,
     grantedCameraPermission: Boolean,
     permissionRationaleRes: Int,
     decodeQrPayload: (qrData: String) -> Pair<String, ByteArray>?,
     checkContactExists: suspend (destinationHash: String) -> EnrichedContact?,
-    addContactFromQrCode: (qrData: String, nickname: String?) -> Unit,
+    addContactFromQrCode: suspend (qrData: String, nickname: String?) -> Boolean,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -248,6 +248,7 @@ fun QrScannerScreen(
 
                                     // Check if contact already exists
                                     scope.launch {
+                                        pendingContactHash = hashHex
                                         val existingContact = checkContactExists(hashHex)
                                         if (existingContact != null) {
                                             // Contact exists - show info dialog
@@ -257,7 +258,6 @@ fun QrScannerScreen(
                                         } else {
                                             // New contact - show confirmation dialog
                                             Log.d(TAG, "New contact detected, showing confirmation dialog: $hashHex")
-                                            pendingContactHash = hashHex
                                             pendingContactPubKey = publicKey
                                             showConfirmationDialog = true
                                         }
@@ -328,15 +328,20 @@ fun QrScannerScreen(
                         errorMessage = null
                     },
                     onConfirm = { nickname ->
-                        // Add the contact
-                        addContactFromQrCode(
-                            "lxma://$pendingContactHash:${pendingContactPubKey?.let { HexCodec.encode(it) }}",
-                            nickname,
-                        )
-                        // Call the original callback for compatibility
-                        onQrScanned("lxma://$pendingContactHash:${pendingContactPubKey?.let { HexCodec.encode(it) }}")
-                        // Dismiss scanner
-                        onBackClick()
+                        if (!showConfirmationDialog) return@AddContactConfirmationDialog
+                        val hash = pendingContactHash ?: return@AddContactConfirmationDialog
+                        val key = pendingContactPubKey ?: return@AddContactConfirmationDialog
+                        val payload = "lxma://$hash:${HexCodec.encode(key)}"
+                        showConfirmationDialog = false
+                        scope.launch {
+                            if (addContactFromQrCode(payload, nickname)) {
+                                onQrScanned(payload)
+                                onNavigateToConversation?.invoke(hash, nickname) ?: onBackClick()
+                            } else {
+                                errorMessage = context.getString(R.string.contact_toggle_save_failed)
+                                scanSuccess = false
+                            }
+                        }
                     },
                 )
             }
@@ -366,29 +371,34 @@ fun QrScannerScreen(
                         )
                     },
                     text = {
-                        Text(
-                            text =
-                                existingContactName?.let {
-                                    stringResource(
-                                        R.string.qr_scanner_contact_already_added_body_with_name,
-                                        it,
-                                    )
+                        Column {
+                            Text(
+                                text = existingContactName?.let {
+                                    stringResource(R.string.qr_scanner_contact_already_added_body_with_name, it)
                                 } ?: stringResource(R.string.qr_scanner_contact_already_added_body),
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.Center,
-                        )
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center,
+                            )
+                            pendingContactHash?.let { hash ->
+                                androidx.compose.foundation.text.selection.SelectionContainer {
+                                    Text(hash, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                                }
+                            }
+                        }
                     },
                     confirmButton = {
                         TextButton(
                             onClick = {
                                 showContactExistsDialog = false
-                                scanSuccess = false
-                                existingContactName = null
-                                errorMessage = null
-                                onBackClick()
+                                val address = pendingContactHash
+                                if (address != null && onNavigateToConversation != null) {
+                                    onNavigateToConversation(address, existingContactName)
+                                } else {
+                                    onBackClick()
+                                }
                             },
                         ) {
-                            Text("OK")
+                            Text(stringResource(if (onNavigateToConversation == null) android.R.string.ok else R.string.new_message_start_conversation))
                         }
                     },
                 )

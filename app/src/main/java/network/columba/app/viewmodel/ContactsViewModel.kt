@@ -176,24 +176,18 @@ class ContactsViewModel
             qrData: String,
             nickname: String? = null,
         ) {
-            viewModelScope.launch {
-                try {
-                    val decoded = IdentityQrCodeUtils.decodeFromQrString(qrData)
-                    if (decoded != null) {
-                        val hashHex = HexCodec.encode(decoded.destinationHash)
-                        contactRepository.addContactFromQrCode(
-                            destinationHash = hashHex,
-                            publicKey = decoded.publicKey,
-                            nickname = nickname,
-                        )
-                        Log.d(TAG, "Added contact from QR code: $hashHex")
-                    } else {
-                        Log.e(TAG, "Failed to decode QR code data")
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Failed to add contact from QR code", e)
-                }
-            }
+            viewModelScope.launch { saveScannedContact(qrData, nickname) }
+        }
+
+        val scannerIdentity by lazy { contactRepository.observeActiveIdentityHash() }
+
+        suspend fun saveScannedContact(
+            qrData: String,
+            nickname: String?,
+            expectedOwner: String? = null,
+        ): Boolean {
+            val (hash, key) = decodeQrCode(qrData) ?: return false
+            return contactRepository.addContactFromQrCode(hash, key, nickname, expectedOwner).isSuccess
         }
 
         /**

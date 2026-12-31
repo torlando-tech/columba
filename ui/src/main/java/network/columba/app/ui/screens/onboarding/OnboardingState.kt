@@ -30,6 +30,7 @@ data class OnboardingState(
     val tcpInterfaceId: Long? = null,
     val verificationPending: Boolean = false,
     val interfacesReadOnly: Boolean = false,
+    val sharedInstanceOwnershipResolved: Boolean = false,
     val verification: OnboardingVerificationStatus = OnboardingVerificationStatus(),
 )
 

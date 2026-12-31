@@ -143,6 +143,26 @@ class RecurringDeadlineBoundaryTest {
     }
 
     @Test
+    fun timeoutAroundInterfaceStatsIpcIsAllowed() {
+        val findings =
+            scan(
+                "app/src/main/IpcLoop.kt" to
+                    """
+                    class IpcLoop {
+                        suspend fun run(transport: Transport) {
+                            while (isActive) {
+                                withTimeoutOrNull(5_000L) {
+                                    transport.getInterfaceStats("Local WiFi")
+                                }
+                            }
+                        }
+                    }
+                    """,
+            )
+        assertTrue(findings.all { it.violation == null }, findings.toString())
+    }
+
+    @Test
     fun timeoutAroundStateFlowPredicateWaitIsAllowed() {
         val findings =
             violations(

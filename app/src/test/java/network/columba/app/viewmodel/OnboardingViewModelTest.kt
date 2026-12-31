@@ -10,6 +10,7 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -1248,18 +1249,26 @@ class OnboardingViewModelTest {
         }
 
     @Test
-    fun `offline finish disables unselected saved TCP without applying`() =
+    fun `offline finish disables and applies unselected saved TCP`() =
         runTest {
             val saved = createInterfaceEntity(42, "TCPClient", "Home relay")
             every { mockInterfaceRepository.allInterfaceEntities } returns MutableStateFlow(listOf(saved))
+            coEvery { mockSettingsRepository.hasCompletedOnboardingFlow } returns MutableStateFlow(true)
+            savedStateHandle =
+                androidx.lifecycle.SavedStateHandle().apply {
+                    set("onboarding_verification_pending", true)
+                    set("onboarding_verification_configured", true)
+                }
             val vm = createViewModel()
             advanceUntilIdle()
+            vm.editConnections()
+            vm.toggleInterface(OnboardingInterfaceType.TCP)
 
             vm.finishOnboarding { }
             advanceUntilIdle()
 
             coVerify { mockInterfaceRepository.toggleInterfaceEnabled(42, false) }
-            coVerify(exactly = 0) { mockInterfaceConfigManager.applyForOnboarding() }
+            coVerify(exactly = 1) { mockInterfaceConfigManager.applyForOnboarding() }
             assertTrue(vm.state.value.hasCompletedOnboarding)
         }
 
@@ -1311,6 +1320,32 @@ class OnboardingViewModelTest {
             coVerify(exactly = 0) { mockInterfaceRepository.insertInterface(any()) }
             coVerify(exactly = 0) { mockInterfaceConfigManager.applyInterfaceChanges() }
             assertTrue(vm.state.value.hasCompletedOnboarding)
+        }
+
+    @Test
+    fun `skip before ownership check cannot mutate interfaces`() =
+        runTest {
+            val ownershipRelease = CompletableDeferred<Unit>()
+            coEvery { transportAdmin.isSharedInstanceAvailable() } coAnswers {
+                ownershipRelease.await()
+                true
+            }
+            val vm = createViewModel()
+            runCurrent()
+            assertFalse(vm.state.value.interfacesReadOnly)
+            var completed = false
+
+            try {
+                vm.skipOnboarding { completed = true }
+                runCurrent()
+
+                assertTrue(completed)
+                coVerify(exactly = 0) { mockInterfaceRepository.insertInterface(any()) }
+                coVerify(exactly = 0) { mockInterfaceConfigManager.applyInterfaceChanges() }
+            } finally {
+                ownershipRelease.complete(Unit)
+                runCurrent()
+            }
         }
 
     @Test
@@ -1421,6 +1456,42 @@ class OnboardingViewModelTest {
                     .single { it.type == OnboardingInterfaceType.AUTO }
                     .status,
             )
+        }
+
+    @Test
+    fun `statistics timeout finishes with unknown connectivity`() =
+        runTest {
+            val auto = createInterfaceEntity(1, "AutoInterface", "Local WiFi")
+            every { mockInterfaceRepository.allInterfaceEntities } returns MutableStateFlow(listOf(auto))
+            every { mockInterfaceRepository.entityToConfig(auto) } returns
+                InterfaceConfig.AutoInterface(name = "Local WiFi", enabled = true)
+            val statsRelease = CompletableDeferred<Unit>()
+            coEvery { transportAdmin.getInterfaceStats(any()) } coAnswers {
+                statsRelease.await()
+                mapOf("online" to true)
+            }
+            val vm = createViewModel()
+            advanceUntilIdle()
+            var completions = 0
+
+            try {
+                vm.completeOnboarding { completions++ }
+                advanceTimeBy(5_000)
+                runCurrent()
+
+                assertFalse(vm.state.value.isSaving)
+                assertTrue(vm.state.value.hasCompletedOnboarding)
+                assertEquals(1, completions)
+                assertEquals(
+                    OnboardingConnectionStatus.UNKNOWN,
+                    vm.state.value.verification.interfaces
+                        .single { it.type == OnboardingInterfaceType.AUTO }
+                        .status,
+                )
+            } finally {
+                statsRelease.complete(Unit)
+                runCurrent()
+            }
         }
 
     @Test

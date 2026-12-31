@@ -82,6 +82,7 @@ class OnboardingViewModel
             const val MAX_TCP_SERVER_ATTEMPTS = 3
 
             private const val STATUS_REFRESH_INTERVAL_MS = 5_000L
+            private const val INTERFACE_STATS_TIMEOUT_MS = 5_000L
             private const val STATE_PAGE = "onboarding_page"
             private const val STATE_NAME = "onboarding_display_name"
             private const val STATE_INTERFACES = "onboarding_selected_interfaces"
@@ -321,7 +322,9 @@ class OnboardingViewModel
                     val stats =
                         config?.let {
                             try {
-                                transportAdmin.getInterfaceStats(it.name)
+                                withTimeoutOrNull(INTERFACE_STATS_TIMEOUT_MS) {
+                                    transportAdmin.getInterfaceStats(it.name)
+                                }
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (e: Exception) {
@@ -374,7 +377,11 @@ class OnboardingViewModel
             try {
                 val available = transportAdmin.isSharedInstanceAvailable()
                 val hosting = transportAdmin.isHostingSharedInstance()
-                _state.value = _state.value.copy(interfacesReadOnly = available && !hosting)
+                _state.value =
+                    _state.value.copy(
+                        interfacesReadOnly = available && !hosting,
+                        sharedInstanceOwnershipResolved = true,
+                    )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
@@ -777,15 +784,21 @@ class OnboardingViewModel
         }
 
         private suspend fun disableUnselectedTcpInterfaces() {
-            if (_state.value.interfacesReadOnly ||
-                OnboardingInterfaceType.TCP in _state.value.selectedInterfaces
-            ) return
-            // Offline continuation must not leave an explicitly unchecked server enabled.
-            // This is a local consent fix; do not restart the service or query its stats.
-            interfaceRepository.allInterfaceEntities
-                .first()
-                .filter { it.type == "TCPClient" && it.enabled }
-                .forEach { interfaceRepository.toggleInterfaceEnabled(it.id, false) }
+            if (OnboardingInterfaceType.TCP in _state.value.selectedInterfaces) return
+            val enabledTcp =
+                interfaceRepository.allInterfaceEntities
+                    .first()
+                    .filter { it.type == "TCPClient" && it.enabled }
+            if (enabledTcp.isEmpty()) return
+            if (!interfacesWritable) {
+                error("Cannot disable TCP without confirmed interface write access")
+            }
+            // Apply the persisted disablement to the live backend as well as the database.
+            enabledTcp.forEach { interfaceRepository.toggleInterfaceEnabled(it.id, false) }
+            val applied = interfaceConfigManager.applyForOnboarding()
+            if (applied.isFailure) {
+                error("Failed to apply offline interface changes: ${applied.exceptionOrNull()}")
+            }
         }
 
         private suspend fun persistPrivacyChoices() {
@@ -891,6 +904,9 @@ class OnboardingViewModel
         internal val completed = Channel<Boolean>(Channel.BUFFERED)
         private val choices = ConnectionChoices(_state)
 
+        private val interfacesWritable: Boolean
+            get() = _state.value.sharedInstanceOwnershipResolved && !_state.value.interfacesReadOnly
+
         fun answerConnectionPrompt(tryNext: Boolean) {
             choices.answer(tryNext)
         }
@@ -900,7 +916,7 @@ class OnboardingViewModel
             setup: InterfaceSetup,
             hasWarnings: Boolean,
         ): Boolean {
-            if (_state.value.interfacesReadOnly) return true
+            if (!interfacesWritable) return true
             var tcp = setup.tcp
             repeat(MAX_TCP_SERVER_ATTEMPTS) {
                 val endpoint = tcp?.let { config -> "${config.targetHost}:${config.targetPort}" }
@@ -948,6 +964,7 @@ class OnboardingViewModel
             var tcp: InterfaceConfig.TCPClient? = null
             var success = true
             val state = _state.value
+            val canModifyInterfaces = interfacesWritable
             val selectedInterfaces = state.selectedInterfaces
             val existingEntities = interfaceRepository.allInterfaceEntities.first()
             var createdTcpId =
@@ -956,7 +973,7 @@ class OnboardingViewModel
                         it.id == id && it.type == "TCPClient" && it.configJson == onboardingCreatedTcpConfig
                     }
                 }
-            if (state.interfacesReadOnly) createdTcpId = null
+            if (!canModifyInterfaces) createdTcpId = null
 
             val typeMapping =
                 mapOf(
@@ -970,7 +987,7 @@ class OnboardingViewModel
                 val isSelected = selectedInterfaces.contains(onboardingType)
                 val existingEntity = existingEntities.find { it.type == dbType }
 
-                if (state.interfacesReadOnly) {
+                if (!canModifyInterfaces) {
                     if (onboardingType == OnboardingInterfaceType.TCP && isSelected) {
                         tcp =
                             existingEntity?.let {
@@ -1043,7 +1060,7 @@ class OnboardingViewModel
             updateProgress { it.copy(isSaving = true, verificationPending = false) }
             viewModelScope.launch {
                 try {
-                    val readOnly = _state.value.interfacesReadOnly
+                    val canModifyInterfaces = interfacesWritable
                     // Set default display name
                     val activeIdentity = identityRepository.getActiveIdentitySync()
                     if (activeIdentity != null) {
@@ -1057,7 +1074,8 @@ class OnboardingViewModel
                     }
 
                     // Create only AutoInterface for skip (safe default), unless another app owns it.
-                    if (!readOnly) {
+                    // Unresolved ownership is also non-writable; Skip remains a safe exit.
+                    if (canModifyInterfaces) {
                         val existingInterfaces = interfaceRepository.allInterfaces.first()
                         val hasAutoInterface = existingInterfaces.any { it is InterfaceConfig.AutoInterface }
                         if (!hasAutoInterface) {
@@ -1096,7 +1114,7 @@ class OnboardingViewModel
 
                     // Apply interface changes in background (service restart takes 8-12 seconds)
                     // User sees "Loading conversations..." while this completes
-                    if (!readOnly) {
+                    if (canModifyInterfaces) {
                         Log.d(TAG, "Applying interface changes in background...")
                         interfaceConfigManager
                             .applyInterfaceChanges()

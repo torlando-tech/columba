@@ -998,6 +998,66 @@ jobs:
           path: app/build/outputs/mapping/noSentryKotlinBackendRelease/mapping.txt
           retention-days: 14
 
+  art-release-verification:
+    name: Verify Release Bytecode (Android 12 ART)
+    needs: [l10n-locales, lint, validate-wrapper]
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6.5.0
+        with:
+          cache-read-only: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install Python build dependencies
+        run: pip install build
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      # Each flavor gets a separate R8 run. Only the Sentry Kotlin APK
+      # failed ART verification in v2.4.17-beta (#1655).
+      - name: Build all four minified release variants
+        timeout-minutes: 60
+        run: >-
+          ./gradlew
+          :app:assembleSentryKotlinBackendRelease
+          :app:assembleNoSentryKotlinBackendRelease
+          :app:assembleSentryPythonBackendRelease
+          :app:assembleNoSentryPythonBackendRelease
+          --no-daemon --stacktrace --max-workers=2
+
+      - name: Verify minified release bytecode on Android 12
+        uses: ./.github/actions/verify-art
+        with:
+          variants: sentryKotlinBackend noSentryKotlinBackend sentryPythonBackend noSentryPythonBackend
+
+      - name: Upload R8 mappings for verifier diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: art-release-mappings
+          path: app/build/outputs/mapping/*BackendRelease/mapping.txt
+          retention-days: 14
+
   instrumented-tests:
     name: Instrumented Tests (Kotlin + Identity Recovery)
     # Run in parallel with other jobs

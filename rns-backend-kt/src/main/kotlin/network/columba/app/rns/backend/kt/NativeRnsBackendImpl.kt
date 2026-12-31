@@ -792,6 +792,8 @@ class NativeRnsBackendImpl(
                 } catch (cleanupError: Exception) {
                     Log.w(TAG, "Error shutting down interfaces during init failure cleanup", cleanupError)
                 }
+                // An RNode may have come online before the failure.
+                _rnodeAvailableFlow.value = false
                 try {
                     Reticulum.stop()
                 } catch (cleanupError: Exception) {

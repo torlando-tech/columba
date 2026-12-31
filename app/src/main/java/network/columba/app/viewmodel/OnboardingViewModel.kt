@@ -914,6 +914,8 @@ class OnboardingViewModel
             val tcp: InterfaceConfig.TCPClient?,
             // Only a row inserted by this submission can be replaced.
             val createdTcpId: Long?,
+            // Captured before writes so later ownership changes cannot authorize skipped setup.
+            val canModifyInterfaces: Boolean,
         )
 
         // A prompt can outlive the activity that started setup. Deliver completion
@@ -940,7 +942,7 @@ class OnboardingViewModel
             setup: InterfaceSetup,
             hasWarnings: Boolean,
         ): Boolean {
-            if (!interfacesWritable) return false
+            if (!setup.canModifyInterfaces || !interfacesWritable) return false
             var tcp = setup.tcp
             repeat(MAX_TCP_SERVER_ATTEMPTS) {
                 val endpoint = tcp?.let { config -> "${config.targetHost}:${config.targetPort}" }
@@ -1030,7 +1032,9 @@ class OnboardingViewModel
                     // Interface exists - update enabled state based on selection
                     onboardingType == OnboardingInterfaceType.TCP && !isSelected -> {
                         // The apply loads every enabled client. Keep addresses for later opt-in.
-                        existingEntities.filter { it.type == dbType && it.enabled }.forEach {
+                        val disabledTcp = existingEntities.filter { it.type == dbType && it.enabled }
+                        if (disabledTcp.isNotEmpty()) setOfflineTcpApplyPending(true)
+                        disabledTcp.forEach {
                             interfaceRepository.toggleInterfaceEnabled(it.id, false)
                         }
                         createdTcpId = null
@@ -1068,7 +1072,7 @@ class OnboardingViewModel
                 onboardingCreatedTcpConfig = null
             }
             persistProgress()
-            return InterfaceSetup(success, tcp, createdTcpId)
+            return InterfaceSetup(success, tcp, createdTcpId, canModifyInterfaces)
         }
 
         /**

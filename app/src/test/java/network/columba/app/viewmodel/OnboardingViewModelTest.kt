@@ -1377,6 +1377,49 @@ class OnboardingViewModelTest {
         }
 
     @Test
+    fun `ownership resolving midway through setup leaves a retry`() =
+        runTest {
+            val ownershipRelease = CompletableDeferred<Unit>()
+            val privacyStarted = CompletableDeferred<Unit>()
+            val privacyRelease = CompletableDeferred<Unit>()
+            coEvery { transportAdmin.isSharedInstanceAvailable() } coAnswers {
+                ownershipRelease.await()
+                false
+            }
+            coEvery { mockCrashReportManager.updateCrashReportingConsent(any(), any(), any()) } coAnswers {
+                privacyStarted.complete(Unit)
+                privacyRelease.await()
+            }
+            val vm = createViewModel()
+            runCurrent()
+            var completions = 0
+
+            try {
+                vm.completeOnboarding { completions++ }
+                runCurrent()
+
+                assertTrue(privacyStarted.isCompleted)
+                coVerify(exactly = 0) { mockInterfaceRepository.insertInterface(any()) }
+
+                ownershipRelease.complete(Unit)
+                runCurrent()
+                privacyRelease.complete(Unit)
+                advanceUntilIdle()
+
+                assertFalse(vm.state.value.isSaving)
+                assertFalse(vm.state.value.hasCompletedOnboarding)
+                assertFalse(vm.state.value.verification.configured)
+                assertEquals(0, completions)
+                coVerify(exactly = 0) { mockInterfaceRepository.insertInterface(any()) }
+                coVerify(exactly = 0) { mockInterfaceConfigManager.applyForOnboarding() }
+            } finally {
+                ownershipRelease.complete(Unit)
+                privacyRelease.complete(Unit)
+                runCurrent()
+            }
+        }
+
+    @Test
     fun `offline finish leaves read only interfaces untouched`() =
         runTest {
             coEvery { transportAdmin.isSharedInstanceAvailable() } returns true
@@ -1435,6 +1478,49 @@ class OnboardingViewModelTest {
 
             assertEquals(1, applyCalls)
             assertEquals(0, completions)
+            assertFalse(vm.state.value.isSaving)
+
+            vm.finishOnboarding { completions++ }
+            advanceUntilIdle()
+
+            assertEquals(2, applyCalls)
+            assertEquals(1, completions)
+            coVerify(exactly = 1) { mockInterfaceRepository.toggleInterfaceEnabled(42, false) }
+        }
+
+    @Test
+    fun `failed verification still applies TCP disablement when continuing offline`() =
+        runTest {
+            val saved = createInterfaceEntity(42, "TCPClient", "Home relay")
+            val entities = MutableStateFlow(listOf(saved))
+            every { mockInterfaceRepository.allInterfaceEntities } returns entities
+            coEvery { mockInterfaceRepository.toggleInterfaceEnabled(42, false) } answers {
+                entities.value =
+                    entities.value.map { entity ->
+                        if (entity.id == 42L) entity.copy(enabled = false) else entity
+                    }
+            }
+            var applyCalls = 0
+            coEvery { mockInterfaceConfigManager.applyForOnboarding() } answers {
+                applyCalls++
+                if (applyCalls == 1) {
+                    Result.failure(IllegalStateException("apply failed before shutdown"))
+                } else {
+                    Result.success(Unit)
+                }
+            }
+            val vm = createViewModel()
+            advanceUntilIdle()
+            vm.toggleInterface(OnboardingInterfaceType.TCP)
+            vm.toggleInterface(OnboardingInterfaceType.TCP)
+            var completions = 0
+
+            vm.completeOnboarding { }
+            advanceUntilIdle()
+
+            assertEquals(1, applyCalls)
+            vm.answerConnectionPrompt(false)
+            advanceUntilIdle()
             assertFalse(vm.state.value.isSaving)
 
             vm.finishOnboarding { completions++ }

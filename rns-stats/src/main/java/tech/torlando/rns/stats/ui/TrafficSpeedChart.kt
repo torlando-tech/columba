@@ -231,7 +231,11 @@ internal fun interpolateSpeedSamples(
     progress: Float,
 ): List<SpeedSample> {
     if (from.isEmpty()) return to
-    if (to.isEmpty()) return from
+    // Direct RNS rates are measurements, not counter derivatives. Do not
+    // smooth them with the previous displayed value during chart animation.
+    if (to.isEmpty() || to.any { it.isDirectRate }) {
+        return if (to.isEmpty()) from else to
+    }
     val fromByTimestamp = from.associateBy { it.timestamp }
     return to.map { target ->
         val source = fromByTimestamp[target.timestamp] ?: target

@@ -8,6 +8,10 @@ data class InterfaceHistoryPoint(
     val timestamp: Long,
     val rxBytes: Long,
     val txBytes: Long,
+    /** Direct RNS bytes/s, or null when the producer cannot supply a rate. */
+    val rxBytesPerSec: Float? = null,
+    /** Direct RNS bytes/s, or null when the producer cannot supply a rate. */
+    val txBytesPerSec: Float? = null,
 )
 
 /**
@@ -17,6 +21,8 @@ data class SpeedSample(
     val timestamp: Long,
     val rxBytesPerSec: Float,
     val txBytesPerSec: Float,
+    /** True when at least one direction came from a direct RNS measurement. */
+    val isDirectRate: Boolean = false,
 )
 
 /**
@@ -42,23 +48,43 @@ class HistoryBuffer(private val maxSize: Int = 120) {
 }
 
 /**
- * Compute speed samples from consecutive history points.
+ * Compute speed samples from history points. Direct RNS rates are already
+ * measurements and are never differentiated again. Counter deltas remain the
+ * legacy fallback for producers without direct rates.
  */
 fun List<InterfaceHistoryPoint>.toSpeedSamples(): List<SpeedSample> {
-    if (size < 2) return emptyList()
+    if (isEmpty()) return emptyList()
     val result = mutableListOf<SpeedSample>()
-    for (i in 1 until size) {
-        val dt = (this[i].timestamp - this[i - 1].timestamp) / 1000f
-        if (dt <= 0f) continue
-        val rxSpeed = (this[i].rxBytes - this[i - 1].rxBytes) / dt
-        val txSpeed = (this[i].txBytes - this[i - 1].txBytes) / dt
-        result.add(
-            SpeedSample(
-                timestamp = this[i].timestamp,
-                rxBytesPerSec = rxSpeed.coerceAtLeast(0f),
-                txBytesPerSec = txSpeed.coerceAtLeast(0f),
-            ),
-        )
+    var previous: InterfaceHistoryPoint? = null
+    for (point in this) {
+        val previousPoint = previous
+        val dt = previousPoint?.let { (point.timestamp - it.timestamp) / 1000f }
+        val canUseCounterDelta = previousPoint != null && dt != null && dt > 0f
+        val rxSpeed =
+            point.rxBytesPerSec
+                ?: if (canUseCounterDelta) {
+                    ((point.rxBytes - previousPoint.rxBytes) / dt).coerceAtLeast(0f)
+                } else {
+                    null
+                }
+        val txSpeed =
+            point.txBytesPerSec
+                ?: if (canUseCounterDelta) {
+                    ((point.txBytes - previousPoint.txBytes) / dt).coerceAtLeast(0f)
+                } else {
+                    null
+                }
+        if (rxSpeed != null && txSpeed != null) {
+            result.add(
+                SpeedSample(
+                    timestamp = point.timestamp,
+                    rxBytesPerSec = rxSpeed,
+                    txBytesPerSec = txSpeed,
+                    isDirectRate = point.rxBytesPerSec != null || point.txBytesPerSec != null,
+                ),
+            )
+        }
+        previous = point
     }
     return result
 }

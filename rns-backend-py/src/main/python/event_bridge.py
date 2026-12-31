@@ -40,6 +40,7 @@ import json
 import queue
 import signal
 import threading
+import time
 
 import LXMF
 import RNS
@@ -309,6 +310,357 @@ def _local_display_label(cls, iface, raw):
     return f"Client @ {endpoint}", "Shared Instance (client)"
 
 
+_STATS_TOTAL_KEYS = (
+    "rxb", "txb", "rxs", "txs",
+    "arxb", "atxb", "arxs", "atxs", "arxf", "atxf",
+    "rxpps", "txpps", "rxpkts", "txpkts",
+)
+_LOCAL_STATS_TYPES = {"LocalServerInterface", "LocalClientInterface"}
+
+
+def _stats_reticulum_instance():
+    """Return the live owner-aware Reticulum instance, if one exists."""
+    reticulum = getattr(RNS, "Reticulum", None)
+    getter = getattr(reticulum, "get_instance", None)
+    if not callable(getter):
+        return None
+    try:
+        return getter()
+    except Exception:
+        return None
+
+
+def _stats_hash(value):
+    if value is None:
+        return None
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).hex()
+    return str(value)
+
+
+def _stats_text(value):
+    if value is None:
+        return None
+    text = str(value)
+    return text if text and text != "None" else None
+
+
+def _stats_live_interfaces(instance):
+    """Index local objects only for fields absent from RNS's stats rows.
+
+    This is deliberately not used for shared clients: their local Transport
+    interfaces are loopback clients, not the remote owner's interfaces.
+    """
+    if getattr(instance, "is_connected_to_shared_instance", False):
+        return {}
+    try:
+        interfaces = list(getattr(RNS.Transport, "interfaces", []) or [])
+    except Exception:
+        return {}
+    live = {}
+    for iface in interfaces:
+        try:
+            interface_hash = _stats_hash(iface.get_hash())
+            if interface_hash:
+                live[interface_hash] = iface
+        except Exception:
+            continue
+    return live
+
+
+def _stats_rate_fields(row, iface):
+    """Project RNS bit/s rates and separately record whether they are valid.
+
+    Reticulum's serializer uses zero when current_*_speed was never populated.
+    Top-level embedded objects let us inspect that attribute directly. For a
+    shared client, only top-level non-local rows are eligible for RNS's rate
+    counter; spawned children and local shared rows retain an unavailable
+    indication rather than turning an unsupported zero into a measurement.
+    """
+    fields = {}
+    direct_rate_count = 0
+    for value_key, attribute, available_key in (
+        ("rxs", "current_rx_speed", "rx_rate_available"),
+        ("txs", "current_tx_speed", "tx_rate_available"),
+    ):
+        value = row.get(value_key)
+        available = False
+        if iface is not None:
+            try:
+                current = getattr(iface, attribute)
+                if current is not None:
+                    value = current
+                    available = True
+            except Exception:
+                available = False
+        elif (
+            not row.get("parent_interface_hash")
+            and row.get("type") not in _LOCAL_STATS_TYPES
+            and value is not None
+        ):
+            # RNS's RPC row has no per-attribute validity flag. Its counter
+            # loop only updates eligible top-level rows; preserve a measured
+            # zero while marking spawned/local rows unavailable.
+            available = True
+        if available and value is not None:
+            try:
+                fields[value_key] = float(value)
+                direct_rate_count += 1
+            except (TypeError, ValueError):
+                available = False
+        fields[available_key] = available
+    if direct_rate_count == 2:
+        fields["rate_source"] = "rns_direct"
+    elif direct_rate_count == 1:
+        fields["rate_source"] = "mixed"
+    else:
+        fields["rate_source"] = "unsupported"
+    return fields
+
+
+def _stats_display_name(row, iface):
+    class_name = _stats_text(row.get("type"))
+    if class_name is None and iface is not None:
+        class_name = type(iface).__name__
+    raw_name = _stats_text(row.get("short_name")) or _stats_text(row.get("name")) or ""
+    if iface is not None and class_name in _LOCAL_STATS_TYPES:
+        return _local_display_label(class_name, iface, raw_name)[0]
+    return raw_name
+
+
+def _stats_project_row(row, iface):
+    class_name = _stats_text(row.get("type"))
+    if class_name is None and iface is not None:
+        class_name = type(iface).__name__
+    raw_name = _stats_text(row.get("short_name")) or _stats_text(row.get("name")) or ""
+    display_type = class_name or ""
+    if class_name == "LocalServerInterface":
+        display_type = "Shared Instance (host)"
+    elif class_name == "LocalClientInterface":
+        display_type = "Shared Instance (client)"
+    projected = {
+        "name": _stats_display_name(row, iface),
+        "short_name": raw_name,
+        "type": display_type,
+        "interface_class": class_name or "",
+        "is_rnode": bool(class_name and class_name.endswith("RNodeInterface")),
+    }
+    interface_hash = _stats_hash(row.get("hash"))
+    if interface_hash:
+        projected["hash"] = interface_hash
+    if row.get("status") is not None:
+        projected["online"] = bool(row["status"])
+    for source, target in (("rxb", "rx_bytes"), ("txb", "tx_bytes")):
+        if row.get(source) is not None:
+            try:
+                projected[target] = int(row[source])
+            except (TypeError, ValueError):
+                projected["counters_available"] = False
+    parent_hash = _stats_hash(row.get("parent_interface_hash"))
+    if parent_hash:
+        projected["parent_hash"] = parent_hash
+    if row.get("mode") is not None:
+        projected["mode"] = row["mode"]
+    projected.update(_stats_rate_fields(row, iface))
+
+    # These fields are not in Reticulum's public stats rows. Read them only
+    # from the matching embedded object; never substitute a shared client's
+    # loopback objects for the remote owner.
+    if iface is not None:
+        try:
+            if hasattr(iface, "OUT"):
+                projected["can_send"] = bool(iface.OUT)
+        except Exception:
+            pass
+        try:
+            reason = getattr(iface, "status_reason", None)
+            projected["status_reason"] = "" if reason is None else str(reason)
+        except Exception:
+            pass
+        if class_name == "ColumbaRNodeInterface":
+            try:
+                battery = iface.get_battery()
+                if battery is not None and 0 <= int(battery) <= 100:
+                    projected["battery"] = int(battery)
+            except Exception:
+                pass
+    return projected
+
+
+def _stats_collect_snapshot(instance):
+    if instance is None:
+        raise ValueError("Reticulum is not running")
+    stats = instance.get_interface_stats()
+    if not isinstance(stats, dict) or not isinstance(stats.get("interfaces"), list):
+        raise ValueError("Reticulum returned no interface stats")
+    live = _stats_live_interfaces(instance)
+    rows = [
+        _stats_project_row(row, live.get(_stats_hash(row.get("hash"))))
+        for row in stats["interfaces"]
+        if isinstance(row, dict)
+    ]
+    by_hash = {row["hash"]: row for row in rows if row.get("hash")}
+    for row in rows:
+        parent = by_hash.get(row.get("parent_hash"))
+        row["parent_name"] = (
+            (parent.get("short_name") or parent.get("name") or "")
+            if parent is not None
+            else ""
+        )
+    totals = {}
+    for key in _STATS_TOTAL_KEYS:
+        if key not in stats:
+            continue
+        value = stats[key]
+        if isinstance(value, (bool, int, float)) or value is None:
+            totals[key] = value
+    return {
+        "observed_at_ms": int(time.time() * 1000),
+        "source_scope": (
+            "shared_client"
+            if getattr(instance, "is_connected_to_shared_instance", False)
+            else (
+                "shared_host"
+                if getattr(instance, "is_shared_instance", False)
+                else "embedded"
+            )
+        ),
+        "transport_enabled": bool("transport_id" in stats or "transport_uptime" in stats),
+        "interfaces": rows,
+        "totals": totals,
+    }
+
+
+def serialize_interface_stats_snapshot():
+    """Return one projected, owner-aware RNS stats snapshot as JSON.
+
+    Only the fields consumed by Columba cross Chaquopy. In particular, the
+    complete upstream dictionary, RPC keys, and local service credentials are
+    never serialized. An error object distinguishes failed owner RPC from a
+    successful empty interface list.
+    """
+    try:
+        return json.dumps(_stats_collect_snapshot(_stats_reticulum_instance()))
+    except Exception:
+        return json.dumps({"error": "Reticulum interface stats unavailable"})
+
+
+def serialize_path_table():
+    """Return an allowlisted owner path table for shared-client readers."""
+    try:
+        instance = _stats_reticulum_instance()
+        if instance is None:
+            raise ValueError("Reticulum is not running")
+        entries = instance.get_path_table()
+        if not isinstance(entries, list):
+            raise ValueError("Reticulum returned no path table")
+        paths = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            destination_hash = _stats_hash(entry.get("hash"))
+            if not destination_hash:
+                continue
+            hops = entry.get("hops")
+            try:
+                hops = int(hops) if hops is not None else None
+            except (TypeError, ValueError):
+                hops = None
+            paths.append({
+                "hash": destination_hash,
+                "hops": hops,
+                "interface": _stats_text(entry.get("interface")),
+            })
+        return json.dumps({"paths": paths})
+    except Exception:
+        return json.dumps({"error": "Reticulum path table unavailable"})
+
+
+def serialize_next_hop_interface_name(destination_hash_hex):
+    """Resolve a next-hop name through the owner, never a local loopback."""
+    try:
+        instance = _stats_reticulum_instance()
+        if instance is None:
+            raise ValueError("Reticulum is not running")
+        destination_hash = bytes.fromhex(destination_hash_hex)
+        if getattr(instance, "is_connected_to_shared_instance", False):
+            value = instance.get_next_hop_if_name(destination_hash)
+        else:
+            value = str(RNS.Transport.next_hop_interface(destination_hash))
+        return json.dumps({"name": _stats_text(value)})
+    except Exception:
+        return json.dumps({"error": "Reticulum next-hop lookup unavailable"})
+
+
+def serialize_transport_enabled():
+    """Project owner transport state without exposing the stats dictionary."""
+    try:
+        instance = _stats_reticulum_instance()
+        if instance is None:
+            raise ValueError("Reticulum is not running")
+        if getattr(instance, "is_connected_to_shared_instance", False):
+            stats = instance.get_interface_stats()
+            if not isinstance(stats, dict):
+                raise ValueError("Reticulum returned no transport state")
+            enabled = bool("transport_id" in stats or "transport_uptime" in stats)
+        else:
+            enabled = bool(RNS.Reticulum.transport_enabled())
+        return json.dumps({"transport_enabled": enabled})
+    except Exception:
+        return json.dumps({"error": "Reticulum transport state unavailable"})
+
+
+def serialize_transport_diagnostics():
+    """Project table counts through the owner for the debug-info call."""
+    try:
+        instance = _stats_reticulum_instance()
+        if instance is None:
+            raise ValueError("Reticulum is not running")
+        if getattr(instance, "is_connected_to_shared_instance", True):
+            path_table = instance.get_path_table()
+            announce_table = instance.get_rate_table()
+            link_count = instance.get_link_count()
+        else:
+            path_table = RNS.Transport.path_table
+            announce_table = RNS.Transport.announce_table
+            link_count = RNS.Transport.link_count()
+        return json.dumps({
+            "path_table_size": len(path_table),
+            "announce_table_size": len(announce_table),
+            "link_table_size": int(link_count),
+        })
+    except Exception:
+        return json.dumps({"error": "Reticulum transport diagnostics unavailable"})
+
+
+def _stats_targeted_from_snapshot(snapshot, interface_name):
+    """Project one row from an owner snapshot without another RPC."""
+    for row in snapshot["interfaces"]:
+        if row.get("name") != interface_name:
+            continue
+        stats = {
+            "online": bool(row.get("online", False)),
+            "rxb": int(row.get("rx_bytes", 0)),
+            "txb": int(row.get("tx_bytes", 0)),
+        }
+        for key in ("rxs", "txs", "rx_rate_available", "tx_rate_available", "rate_source"):
+            if key in row:
+                stats[key] = row[key]
+        match = {
+            "className": row.get("interface_class") or row.get("type", ""),
+            "rawName": row.get("short_name") or row.get("name") or "",
+            "stats": stats,
+        }
+        if row.get("hash"):
+            match["hash"] = row["hash"]
+        return json.dumps({
+            "matches": [match],
+            "observed_at_ms": snapshot["observed_at_ms"],
+            "source_scope": snapshot["source_scope"],
+        })
+    return None
+
+
 def serialize_interface_stats(interface_name):
     """Serialize the first valid matching interface's targeted stats.
 
@@ -320,6 +672,14 @@ def serialize_interface_stats(interface_name):
     the first valid match instead of enumerating stats for every interface.
     Returns None when no valid candidate matches.
     """
+    instance = _stats_reticulum_instance()
+    observed_at_ms = int(time.time() * 1000)
+    if instance is not None and getattr(instance, "is_connected_to_shared_instance", False):
+        try:
+            snapshot = _stats_collect_snapshot(instance)
+        except Exception:
+            return json.dumps({"error": "Reticulum interface stats unavailable"})
+        return _stats_targeted_from_snapshot(snapshot, interface_name)
     try:
         interfaces = list(getattr(RNS.Transport, "interfaces", []) or [])
     except Exception:
@@ -353,9 +713,26 @@ def serialize_interface_stats(interface_name):
             if online is None or rxb is None or txb is None:
                 raise ValueError("required interface stats missing")
             stats = {"online": bool(online), "rxb": int(rxb), "txb": int(txb)}
+            for value_key, attribute, available_key in (
+                ("rxs", "current_rx_speed", "rx_rate_available"),
+                ("txs", "current_tx_speed", "tx_rate_available"),
+            ):
+                try:
+                    current = getattr(iface, attribute)
+                except Exception:
+                    continue
+                if current is not None:
+                    stats[value_key] = float(current)
+                    stats[available_key] = True
         except Exception:
             continue
         row = {"className": cls, "rawName": raw, "stats": stats}
+        try:
+            interface_hash = _stats_hash(iface.get_hash())
+            if interface_hash:
+                row["hash"] = interface_hash
+        except Exception:
+            pass
         if is_local:
             for attr in ("bind_port", "socket_path", "target_ip", "target_port"):
                 try:
@@ -363,7 +740,11 @@ def serialize_interface_stats(interface_name):
                     row[attr] = None if value is None else str(value)
                 except Exception:
                     row[attr] = None
-        return json.dumps({"matches": [row]})
+        return json.dumps({
+            "matches": [row],
+            "observed_at_ms": observed_at_ms,
+            "source_scope": "embedded",
+        })
     return None
 
 def reconnect_rnode_interfaces():

@@ -128,6 +128,8 @@ class PythonRnsCore(
                 // no message from a blocked peer can reach any consumer during
                 // backend (re)start.
                 applySavedBlockedDestinations()
+                runCatching { cleanupOrphanedInterfaces(runtime) }
+                    .onFailure { Log.w(TAG, "Orphaned interface cleanup failed after start", it) }
                 wireRunningStack()
             } catch (e: RnsException) {
                 if (e.error is RnsError.RunningConfigConflict) {
@@ -515,8 +517,13 @@ class PythonRnsCore(
 
     override suspend fun hasPath(destinationHash: ByteArray): Boolean =
         pyCall {
-            transport().callAttr("has_path", destinationHash.toPyBytes())
-                ?.toJava(Boolean::class.javaObjectType) ?: false
+            if (isSharedClientInstance()) {
+                val hash = destinationHash.toHex()
+                readSharedPathTable().entries.any { it.hash == hash }
+            } else {
+                transport().callAttr("has_path", destinationHash.toPyBytes())
+                    ?.toJava(Boolean::class.javaObjectType) ?: false
+            }
         }
 
     override suspend fun requestPath(destinationHash: ByteArray): Result<Unit> =
@@ -533,6 +540,10 @@ class PythonRnsCore(
 
     override suspend fun getHopCount(destinationHash: ByteArray): Int? =
         pyCall {
+            if (isSharedClientInstance()) {
+                val hash = destinationHash.toHex()
+                return@pyCall readSharedPathTable().entries.firstOrNull { it.hash == hash }?.hops
+            }
             val t = transport()
             if (t.callAttr("has_path", destinationHash.toPyBytes())
                     ?.toJava(Boolean::class.javaObjectType) != true
@@ -544,6 +555,9 @@ class PythonRnsCore(
 
     override suspend fun getNextHopInterfaceName(destinationHash: ByteArray): String? =
         pyCall {
+            if (isSharedClientInstance()) {
+                return@pyCall readNextHopSnapshot(destinationHash.toHex()).name
+            }
             val transport = transport()
             val pyHash = destinationHash.toPyBytes()
 
@@ -605,6 +619,9 @@ class PythonRnsCore(
 
     override suspend fun getPathTableHashes(): List<String> =
         pyCall {
+            if (isSharedClientInstance()) {
+                return@pyCall readSharedPathTable().entries.map { it.hash }
+            }
             runCatching {
                 val keys = transport()["path_table"]?.callAttr("keys") ?: return@pyCall emptyList()
                 // Materialise the dict_keys view into a real list before asList().
@@ -1039,6 +1056,7 @@ class PythonRnsCore(
 
     override suspend fun isTransportEnabled(): Boolean =
         pyCall {
+            if (isSharedClientInstance()) return@pyCall readTransportEnabled()
             runtime.reticulumInstance?.callAttr("transport_enabled")
                 ?.toJava(Boolean::class.javaObjectType) ?: false
         }
@@ -1577,6 +1595,47 @@ class PythonRnsCore(
     /** `RNS.Transport` — used statically by upstream RNS. */
     private fun transport(): PyObject =
         runtime.rnsModule["Transport"] ?: error("RNS.Transport not resolvable")
+
+    private fun isSharedClientInstance(): Boolean {
+        val instance = runtime.reticulumInstance ?: return false
+        return runCatching {
+            instance.get("is_connected_to_shared_instance")?.toJava(Boolean::class.javaObjectType)
+        }.getOrNull() != false
+    }
+
+    private fun readSharedPathTable(): PathTableSnapshot {
+        val json =
+            runtime.eventBridge
+                .callAttr("serialize_path_table")
+                .takeIfNotNone()
+                ?.toJava(String::class.javaObjectType)
+        val snapshot = parsePathTableSnapshot(json)
+            ?: error("Reticulum path table unavailable")
+        snapshot.error?.let { error(it) }
+        return snapshot
+    }
+
+    private fun readNextHopSnapshot(destinationHashHex: String): NextHopSnapshot {
+        val json =
+            runtime.eventBridge
+                .callAttr("serialize_next_hop_interface_name", destinationHashHex)
+                .takeIfNotNone()
+                ?.toJava(String::class.javaObjectType)
+        val snapshot = parseNextHopSnapshot(json)
+            ?: error("Reticulum next-hop lookup unavailable")
+        snapshot.error?.let { error(it) }
+        return snapshot
+    }
+
+    private fun readTransportEnabled(): Boolean {
+        val json =
+            runtime.eventBridge
+                .callAttr("serialize_transport_enabled")
+                .takeIfNotNone()
+                ?.toJava(String::class.javaObjectType)
+        return parseTransportEnabledSnapshot(json)
+            ?: error("Reticulum transport state unavailable")
+    }
 
     /**
      * Resolve a model [Identity] to a live `RNS.Identity` PyObject: prefer the

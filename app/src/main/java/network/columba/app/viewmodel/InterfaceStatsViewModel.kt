@@ -318,12 +318,27 @@ class InterfaceStatsViewModel
             if (interfaceStats == null) return trafficHistory.toList()
             trafficHistory.add(
                 InterfaceHistoryPoint(
-                    timestamp = System.currentTimeMillis(),
+                    timestamp =
+                        (interfaceStats["observed_at_ms"] as? Number)?.toLong()
+                            ?: System.currentTimeMillis(),
                     rxBytes = rxBytes,
                     txBytes = txBytes,
+                    rxBytesPerSec = directRateBytesPerSecond(interfaceStats, "rxs", "rx_rate_available"),
+                    txBytesPerSec = directRateBytesPerSecond(interfaceStats, "txs", "tx_rate_available"),
                 ),
             )
             return trafficHistory.toList()
+        }
+
+        /** Convert an RNS bit/s measurement once, at the view-model boundary. */
+        private fun directRateBytesPerSecond(
+            interfaceStats: Map<String, Any>,
+            valueKey: String,
+            availableKey: String,
+        ): Float? {
+            if (interfaceStats[availableKey] as? Boolean != true) return null
+            val bitsPerSecond = interfaceStats[valueKey] as? Number ?: return null
+            return bitsPerSecond.toDouble().div(8.0).toFloat()
         }
 
         /**

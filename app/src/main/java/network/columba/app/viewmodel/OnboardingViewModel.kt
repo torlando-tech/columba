@@ -330,7 +330,7 @@ class OnboardingViewModel
          * @param onComplete Callback invoked after successful completion
          */
         fun completeOnboarding(onComplete: () -> Unit) {
-            if (_state.value.isSaving) return
+            if (_state.value.isSaving || submitted) return
             _state.value = _state.value.copy(isSaving = true, error = null, tcpAttemptedHosts = emptySet())
             viewModelScope.launch {
                 try {
@@ -381,6 +381,7 @@ class OnboardingViewModel
 
                     applyOnboardingInterfaceChanges(setup, hasWarnings)
                     settingsRepository.markOnboardingCompleted()
+                    submitted = true
                     _state.value = _state.value.copy(isSaving = false, checkingEndpoint = null, hasCompletedOnboarding = true)
                     onComplete()
                 } catch (cancelled: CancellationException) {
@@ -406,6 +407,7 @@ class OnboardingViewModel
 
         // A prompt can outlive the activity that started setup. Deliver completion
         // to the current binding even when the screen was recreated mid-check.
+        private var submitted = false
         internal val completed = Channel<Boolean>(Channel.BUFFERED)
         private val choices = ConnectionChoices(_state)
 
@@ -421,7 +423,7 @@ class OnboardingViewModel
             repeat(MAX_TCP_SERVER_ATTEMPTS) {
                 val endpoint = tcp?.let { config -> "${config.targetHost}:${config.targetPort}" }
                 _state.value = _state.value.copy(checkingEndpoint = endpoint)
-                val applied = interfaceConfigManager.applyInterfaceChanges()
+                val applied = interfaceConfigManager.applyForOnboarding()
                 if (applied.isFailure || hasWarnings) {
                     // A restart or snapshot failure says nothing about the remote endpoint.
                     choices.ask(ConnectionPrompt(null))
@@ -443,7 +445,7 @@ class OnboardingViewModel
                     "${current.targetHost}:${current.targetPort}",
                     next?.let { "${it.host}:${it.port}" },
                 )
-            if (!choices.ask(prompt) || next == null) return null
+            if (!choices.ask(prompt) || createdId == null || next == null) return null
             val replacement = next.asTcpConfig()
             return if (interfaceRepository.replaceOnboardingTcp(createdId, current, replacement)) {
                 recordTcpServerAttempt(next.host)
@@ -484,7 +486,12 @@ class OnboardingViewModel
                     }
 
                     // Interface exists - update enabled state based on selection
-                    onboardingType == OnboardingInterfaceType.TCP && !isSelected -> Unit
+                    onboardingType == OnboardingInterfaceType.TCP && !isSelected -> {
+                        // The apply loads every enabled client. Keep addresses for later opt-in.
+                        existingEntities.filter { it.type == dbType && it.enabled }.forEach {
+                            interfaceRepository.toggleInterfaceEnabled(it.id, false)
+                        }
+                    }
                     existingEntity != null -> {
                         if (onboardingType == OnboardingInterfaceType.TCP) {
                             tcp = interfaceRepository.entityToConfig(existingEntity) as InterfaceConfig.TCPClient
@@ -525,7 +532,7 @@ class OnboardingViewModel
          * @param onComplete Callback invoked after skipping
          */
         fun skipOnboarding(onComplete: () -> Unit) {
-            if (_state.value.isSaving) return
+            if (_state.value.isSaving || submitted) return
             _state.value = _state.value.copy(isSaving = true)
             viewModelScope.launch {
                 try {
@@ -564,6 +571,7 @@ class OnboardingViewModel
 
                     // Mark onboarding as completed
                     settingsRepository.markOnboardingCompleted()
+                    submitted = true
 
                     // Navigate immediately - user sees loading state on Chats screen
                     _state.value =

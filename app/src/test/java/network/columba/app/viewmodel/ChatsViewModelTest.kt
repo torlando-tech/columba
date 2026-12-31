@@ -62,6 +62,7 @@ class ChatsViewModelTest {
     private lateinit var reticulumProtocol: RnsCore
     private lateinit var rnsTelephony: RnsTelephony
     private lateinit var liveCallState: MutableStateFlow<CallState>
+    private val savedIdentity = MutableStateFlow<String?>("local")
     private lateinit var settingsRepository: SettingsRepository
     private lateinit var viewModel: ChatsViewModel
 
@@ -122,7 +123,7 @@ class ChatsViewModelTest {
         // Default: no conversations, no drafts
         every { conversationRepository.getConversations() } returns flowOf(emptyList())
         every { conversationRepository.observeDrafts() } returns flowOf(emptyMap())
-        every { callHistoryRepository.observeActiveIdentityHash() } returns flowOf("local")
+        every { callHistoryRepository.observeActiveIdentityHash() } returns savedIdentity
         every { callHistoryRepository.observeHistory(any(), any()) } returns flowOf(emptyList())
         liveCallState = MutableStateFlow(CallState.Idle)
         every { rnsTelephony.callState } returns liveCallState
@@ -161,6 +162,28 @@ class ChatsViewModelTest {
         mockk {
             every { threadsEnabledFlow } returns flowOf(false)
             every { expandedChatCardsFlow } returns flowOf(emptySet())
+        }
+
+    @Test
+    fun `first chat uses the saved identity offline and follows its dismissal across switches`() =
+        runTest {
+            val dismissed = MutableStateFlow(false)
+            every { settingsRepository.firstChatPanelDismissedFlow("local") } returns dismissed
+            every { settingsRepository.firstChatPanelDismissedFlow("other") } returns flowOf(false)
+
+            viewModel.firstChatIdentity.test {
+                assertNull(awaitItem())
+                assertEquals("local", awaitItem())
+                dismissed.value = true
+                assertNull(awaitItem())
+                savedIdentity.value = "other"
+                assertNull(awaitItem())
+                assertEquals("other", awaitItem())
+                savedIdentity.value = null
+                assertNull(awaitItem())
+                dismissed.value = false
+                expectNoEvents()
+            }
         }
 
     @Test

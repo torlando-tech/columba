@@ -174,9 +174,17 @@ class ChatsViewModel
                     initialValue = false,
                 )
 
-        /** Whether the first-chat guidance panel has been used for [identityHash]. */
-        fun firstChatPanelDismissedFlow(identityHash: String): Flow<Boolean> =
-            settingsRepository.firstChatPanelDismissedFlow(identityHash)
+        /** Resolve the saved identity even when the service cannot load its runtime identity. */
+        val firstChatIdentity: Flow<String?> =
+            callHistoryRepository.observeActiveIdentityHash().flatMapLatest { hash ->
+                if (hash == null) {
+                    flowOf(null)
+                } else {
+                    settingsRepository.firstChatPanelDismissedFlow(hash)
+                        .map { dismissed -> hash.takeUnless { dismissed } }
+                        .onStart { emit(null) }
+                }
+            }
 
         /** Mark the first-chat panel as used for [identityHash]. */
         fun dismissFirstChatPanel(identityHash: String) {

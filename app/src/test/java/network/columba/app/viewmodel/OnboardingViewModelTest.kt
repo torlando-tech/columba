@@ -87,6 +87,7 @@ class OnboardingViewModelTest {
         coEvery { mockInterfaceRepository.insertInterface(any()) } returns 1L
 
         coEvery { mockInterfaceConfigManager.applyInterfaceChanges() } returns Result.success(Unit)
+        coEvery { mockInterfaceConfigManager.applyForOnboarding() } returns Result.success(Unit)
         coEvery { transportAdmin.getInterfaceStats(any()) } returns mapOf("online" to true)
         coEvery { mockInterfaceRepository.replaceOnboardingTcp(any(), any(), any()) } returns true
     }
@@ -520,7 +521,7 @@ class OnboardingViewModelTest {
     @Test
     fun `skipOnboarding persists the message privacy level`() =
         runTest {
-            coEvery { mockInterfaceConfigManager.applyInterfaceChanges() } returns Result.success(Unit)
+            coEvery { mockInterfaceConfigManager.applyForOnboarding() } returns Result.success(Unit)
             val requestedLevel = slot<NotificationPrivacyLevel>()
             coEvery { mockNotificationHelper.setMessagePrivacyLevel(capture(requestedLevel)) } just Runs
             val viewModel = createViewModel()
@@ -581,7 +582,7 @@ class OnboardingViewModelTest {
             advanceUntilIdle()
 
             assertTrue("Callback should be called on completion", callbackCalled)
-            coVerify { mockInterfaceConfigManager.applyInterfaceChanges(any(), any()) }
+            coVerify { mockInterfaceConfigManager.applyForOnboarding() }
         }
 
     @Test
@@ -669,6 +670,35 @@ class OnboardingViewModelTest {
             // Then: AutoInterface should be created
             assertTrue("Callback should be called on completion", callbackCalled)
             coVerify { mockInterfaceRepository.insertInterface(match { it is InterfaceConfig.AutoInterface }) }
+        }
+
+    @Test
+    fun `unchecked Internet disables all enabled saved TCP clients without replacing them`() =
+        runTest {
+            val saved =
+                listOf(
+                    createInterfaceEntity(10, "TCPClient", "Home"),
+                    createInterfaceEntity(11, "TCPClient", "Work"),
+                    createInterfaceEntity(12, "TCPClient", "Disabled", enabled = false),
+                )
+            every { mockInterfaceRepository.allInterfaceEntities } returns MutableStateFlow(saved)
+            val vm = createViewModel()
+            advanceUntilIdle()
+
+            var completions = 0
+            vm.completeOnboarding { completions++ }
+            advanceUntilIdle()
+            vm.completeOnboarding { completions++ }
+            vm.skipOnboarding { completions++ }
+            advanceUntilIdle()
+
+            assertEquals(1, completions)
+            coVerify(exactly = 1) { mockInterfaceRepository.toggleInterfaceEnabled(10, false) }
+            coVerify(exactly = 1) { mockInterfaceRepository.toggleInterfaceEnabled(11, false) }
+            coVerify(exactly = 0) { mockInterfaceRepository.toggleInterfaceEnabled(12, any()) }
+            coVerify(exactly = 0) { mockInterfaceRepository.replaceOnboardingTcp(any(), any(), any()) }
+            coVerify(exactly = 0) { transportAdmin.getInterfaceStats(any()) }
+            coVerify(exactly = 1) { mockInterfaceConfigManager.applyForOnboarding() }
         }
 
     @Test
@@ -940,7 +970,7 @@ class OnboardingViewModelTest {
                     match { it.targetHost == "rmap.world" },
                 )
             }
-            coVerify(exactly = 2) { mockInterfaceConfigManager.applyInterfaceChanges() }
+            coVerify(exactly = 2) { mockInterfaceConfigManager.applyForOnboarding() }
             coVerify { transportAdmin.getInterfaceStats("rmap.world") }
             assertFalse(vm.state.value.isSaving)
             assertEquals(1, completions)
@@ -970,14 +1000,14 @@ class OnboardingViewModelTest {
             )
             vm.answerConnectionPrompt(false)
             advanceUntilIdle()
-            coVerify(exactly = 3) { mockInterfaceConfigManager.applyInterfaceChanges() }
+            coVerify(exactly = 3) { mockInterfaceConfigManager.applyForOnboarding() }
             assertTrue(vm.state.value.hasCompletedOnboarding)
         }
 
     @Test
     fun `apply failure never rotates the server`() =
         runTest {
-            coEvery { mockInterfaceConfigManager.applyInterfaceChanges() } returns Result.failure(IllegalStateException("snapshot"))
+            coEvery { mockInterfaceConfigManager.applyForOnboarding() } returns Result.failure(IllegalStateException("snapshot"))
             val vm = createViewModel()
             advanceUntilIdle()
             vm.toggleInterface(OnboardingInterfaceType.TCP)
@@ -990,7 +1020,7 @@ class OnboardingViewModelTest {
             )
             vm.answerConnectionPrompt(false)
             advanceUntilIdle()
-            coVerify(exactly = 1) { mockInterfaceConfigManager.applyInterfaceChanges() }
+            coVerify(exactly = 1) { mockInterfaceConfigManager.applyForOnboarding() }
             coVerify(exactly = 0) { mockInterfaceRepository.replaceOnboardingTcp(any(), any(), any()) }
             assertTrue(vm.state.value.hasCompletedOnboarding)
         }
@@ -1020,7 +1050,7 @@ class OnboardingViewModelTest {
             vm.answerConnectionPrompt(true)
             advanceUntilIdle()
             coVerify(exactly = 0) { mockInterfaceRepository.replaceOnboardingTcp(any(), any(), any()) }
-            coVerify(exactly = 1) { mockInterfaceConfigManager.applyInterfaceChanges() }
+            coVerify(exactly = 1) { mockInterfaceConfigManager.applyForOnboarding() }
         }
 
     // ========== TCP community server fallback (first-message plan §2) ==========

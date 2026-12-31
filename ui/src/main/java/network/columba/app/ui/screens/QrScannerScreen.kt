@@ -126,13 +126,12 @@ internal fun <T> initializeCameraProvider(
 @Composable
 fun QrScannerScreen(
     onBackClick: () -> Unit = {},
-    onQrScanned: (qrData: String) -> Unit = {},
     onNavigateToConversation: ((destinationHash: String, name: String?) -> Unit)? = null,
     grantedCameraPermission: Boolean,
     permissionRationaleRes: Int,
     decodeQrPayload: (qrData: String) -> Pair<String, ByteArray>?,
     checkContactExists: suspend (destinationHash: String) -> EnrichedContact?,
-    addContactFromQrCode: suspend (qrData: String, nickname: String?) -> Boolean,
+    addContactFromQrCode: (qrData: String, nickname: String?) -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -333,15 +332,7 @@ fun QrScannerScreen(
                         val key = pendingContactPubKey ?: return@AddContactConfirmationDialog
                         val payload = "lxma://$hash:${HexCodec.encode(key)}"
                         showConfirmationDialog = false
-                        scope.launch {
-                            if (addContactFromQrCode(payload, nickname)) {
-                                onQrScanned(payload)
-                                onNavigateToConversation?.invoke(hash, nickname) ?: onBackClick()
-                            } else {
-                                errorMessage = context.getString(R.string.contact_toggle_save_failed)
-                                scanSuccess = false
-                            }
-                        }
+                        addContactFromQrCode(payload, nickname)
                     },
                 )
             }

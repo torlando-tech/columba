@@ -3,19 +3,6 @@ package network.columba.app.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import network.columba.app.data.model.EnrichedContact
-import network.columba.app.domain.util.HexCodec
-import network.columba.app.data.repository.ContactRepository
-import network.columba.app.data.repository.ReceivedLocationRepository
-import network.columba.app.rns.api.model.NodeType
-import network.columba.app.service.IdentityResolutionManager
-import network.columba.app.service.PropagationNodeManager
-import network.columba.app.service.RelayInfo
-import network.columba.app.util.IdentityQrCodeUtils
-import network.columba.app.util.validation.IdentityInput
-import network.columba.app.util.validation.InputValidator
-import network.columba.app.util.validation.messageResource
-import network.columba.app.util.validation.ValidationResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +14,19 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import network.columba.app.data.model.EnrichedContact
+import network.columba.app.data.repository.ContactRepository
+import network.columba.app.data.repository.ReceivedLocationRepository
+import network.columba.app.domain.util.HexCodec
+import network.columba.app.rns.api.model.NodeType
+import network.columba.app.service.IdentityResolutionManager
+import network.columba.app.service.PropagationNodeManager
+import network.columba.app.service.RelayInfo
+import network.columba.app.util.IdentityQrCodeUtils
+import network.columba.app.util.validation.IdentityInput
+import network.columba.app.util.validation.InputValidator
+import network.columba.app.util.validation.ValidationResult
+import network.columba.app.util.validation.messageResource
 import javax.inject.Inject
 
 @HiltViewModel
@@ -181,13 +181,45 @@ class ContactsViewModel
 
         val scannerIdentity by lazy { contactRepository.observeActiveIdentityHash() }
 
-        suspend fun saveScannedContact(
+        sealed interface ScanSave {
+            data object Idle : ScanSave
+
+            data object Saving : ScanSave
+
+            data object Failed : ScanSave
+
+            data class Saved(
+                val hash: String,
+                val nickname: String?,
+                val owner: String,
+            ) : ScanSave
+        }
+
+        private val _scanSave = MutableStateFlow<ScanSave>(ScanSave.Idle)
+        val scanSave = _scanSave.asStateFlow()
+
+        fun confirmScannedContact(
+            payload: String,
+            nickname: String?,
+            owner: String,
+        ) {
+            if (!_scanSave.compareAndSet(ScanSave.Idle, ScanSave.Saving)) return
+            viewModelScope.launch {
+                val hash = saveScannedContact(payload, nickname, owner)
+                _scanSave.value = if (hash == null) ScanSave.Failed else ScanSave.Saved(hash, nickname, owner)
+            }
+        }
+
+        fun consumeScanResult(result: ScanSave): Boolean =
+            (result is ScanSave.Saved || result == ScanSave.Failed) && _scanSave.compareAndSet(result, ScanSave.Idle)
+
+        private suspend fun saveScannedContact(
             qrData: String,
             nickname: String?,
             expectedOwner: String? = null,
-        ): Boolean {
-            val (hash, key) = decodeQrCode(qrData) ?: return false
-            return contactRepository.addContactFromQrCode(hash, key, nickname, expectedOwner).isSuccess
+        ): String? {
+            val (hash, key) = decodeQrCode(qrData) ?: return null
+            return hash.takeIf { contactRepository.addContactFromQrCode(hash, key, nickname, expectedOwner).isSuccess }
         }
 
         /**

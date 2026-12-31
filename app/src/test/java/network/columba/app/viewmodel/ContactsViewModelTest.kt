@@ -3,14 +3,6 @@ package network.columba.app.viewmodel
 import android.util.Log
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import app.cash.turbine.test
-import network.columba.app.data.model.EnrichedContact
-import network.columba.app.data.repository.ContactRepository
-import network.columba.app.data.repository.ReceivedLocationRepository
-import network.columba.app.rns.api.model.NodeType
-import network.columba.app.service.IdentityResolutionManager
-import network.columba.app.service.PropagationNodeManager
-import network.columba.app.service.RelayInfo
-import network.columba.app.test.TestFactories
 import io.mockk.Runs
 import io.mockk.clearAllMocks
 import io.mockk.coEvery
@@ -21,14 +13,25 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import network.columba.app.data.model.EnrichedContact
+import network.columba.app.data.repository.ContactRepository
+import network.columba.app.data.repository.ReceivedLocationRepository
+import network.columba.app.rns.api.model.NodeType
+import network.columba.app.service.IdentityResolutionManager
+import network.columba.app.service.PropagationNodeManager
+import network.columba.app.service.RelayInfo
+import network.columba.app.test.TestFactories
+import network.columba.app.viewmodel.ContactsViewModel.ScanSave
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -112,10 +115,38 @@ class ContactsViewModelTest {
             coEvery { contactRepository.addContactFromQrCode(hash, any(), "Mira", "owner") } returnsMany
                 listOf(Result.failure(IllegalStateException("identity changed")), Result.success(Unit))
 
-            assertTrue(!viewModel.saveScannedContact("invalid", "Mira", "owner"))
-            assertTrue(!viewModel.saveScannedContact(payload, "Mira", "owner"))
-            assertTrue(viewModel.saveScannedContact(payload, "Mira", "owner"))
+            for (data in listOf("invalid", payload)) {
+                viewModel.confirmScannedContact(data, "Mira", "owner")
+                advanceUntilIdle()
+                assertEquals(ScanSave.Failed, viewModel.scanSave.value)
+                assertTrue(viewModel.consumeScanResult(ScanSave.Failed))
+            }
+            viewModel.confirmScannedContact(payload, "Mira", "owner")
+            advanceUntilIdle()
+            assertEquals(ScanSave.Saved(hash, "Mira", "owner"), viewModel.scanSave.value)
             coVerify(exactly = 2) { contactRepository.addContactFromQrCode(hash, any(), "Mira", "owner") }
+        }
+
+    @Test
+    fun `scanner recreation during a write retains one result until the resumed screen consumes it`() =
+        runTest {
+            val hash = "ab".repeat(16)
+            val payload = "lxma://$hash:${"cd".repeat(64)}"
+            val write = CompletableDeferred<Result<Unit>>()
+            coEvery { contactRepository.addContactFromQrCode(hash, any(), any(), "owner") } coAnswers { write.await() }
+            viewModel.confirmScannedContact(payload, "Mira", "owner")
+            advanceUntilIdle()
+            assertEquals(ScanSave.Saving, viewModel.scanSave.first())
+            viewModel.confirmScannedContact(payload, "duplicate", "owner")
+            // Finish with no collector, as between Activity instances.
+            write.complete(Result.success(Unit))
+            advanceUntilIdle()
+            val result = viewModel.scanSave.first()
+            assertEquals(ScanSave.Saved(hash, "Mira", "owner"), result)
+            assertTrue(viewModel.consumeScanResult(result))
+            assertTrue(!viewModel.consumeScanResult(result))
+            assertEquals(ScanSave.Idle, viewModel.scanSave.value)
+            coVerify(exactly = 1) { contactRepository.addContactFromQrCode(hash, any(), any(), "owner") }
         }
 
     @Test

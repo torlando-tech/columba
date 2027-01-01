@@ -14,6 +14,8 @@ import network.columba.app.viewmodel.CallHistoryNavigation
 import network.columba.app.viewmodel.ChatsSegment
 import network.columba.app.viewmodel.ChatsState
 import network.columba.app.viewmodel.ContactToggleResult
+import network.columba.app.viewmodel.InterfaceManagementState
+import network.columba.app.viewmodel.NetworkStatusUiState
 import network.columba.app.viewmodel.VoiceHistoryState
 
 /**
@@ -40,6 +42,10 @@ data class ChatsScreenFixture(
     val voiceOnly: Boolean = false,
     val callHistoryNavigation: Flow<CallHistoryNavigation> = emptyFlow(),
     val manualSyncResult: Flow<SyncResult> = emptyFlow(),
+    val networkStatusState: NetworkStatusUiState = NetworkStatusUiState(),
+    val interfaceManagementState: InterfaceManagementState = InterfaceManagementState(),
+    val isSharedInstance: Boolean = false,
+    val sharedInstanceOnline: Boolean = true,
 ) {
     /**
      * Deterministic recomposition trigger the rendered composition reads; see
@@ -76,6 +82,9 @@ data class ChatsScreenFixture(
         onNewCallClick: () -> Unit = {},
         onNewMessageClick: () -> Unit = {},
         onSyncNow: () -> Unit = {},
+        onManageInterfaces: () -> Unit = {},
+        onManageRelays: () -> Unit = {},
+        onConnectionDiagnostics: () -> Unit = {},
         onSearchQueryChange: (String) -> Unit = {},
         onVoiceSearchQueryChange: (String) -> Unit = {},
         onSaveToContacts: (Conversation) -> Unit = {},
@@ -112,6 +121,10 @@ data class ChatsScreenFixture(
             voiceHistoryState = VoiceHistoryState(isLoading = false),
             isSyncing = isSyncing,
             syncProgress = SyncProgress.Idle,
+            networkStatusState = networkStatusState,
+            interfaceManagementState = interfaceManagementState,
+            isSharedInstance = isSharedInstance,
+            sharedInstanceOnline = sharedInstanceOnline,
             isTransportEnabled = false,
             threadsEnabled = threadsEnabled,
             expandedCards = expandedCards,
@@ -124,6 +137,9 @@ data class ChatsScreenFixture(
             onSearchQueryChange = onSearchQueryChange,
             onVoiceSearchQueryChange = onVoiceSearchQueryChange,
             onSyncNow = onSyncNow,
+            onManageInterfaces = onManageInterfaces,
+            onManageRelays = onManageRelays,
+            onConnectionDiagnostics = onConnectionDiagnostics,
             onSaveToContacts = onSaveToContacts,
             onRemoveFromContacts = onRemoveFromContacts,
             onDeleteConversation = onDeleteConversation,

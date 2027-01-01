@@ -112,7 +112,6 @@ class InterfaceManagementViewModel
             loadInterfaces()
             observeBluetoothState()
             observeTransportChanges()
-            refreshExternalPendingChanges()
             observeInterfaceStatusChanges()
             loadDiscoveredInterfacesCount()
         }
@@ -280,7 +279,7 @@ class InterfaceManagementViewModel
                         name = name,
                         type = iface.optString("type", name),
                         isOnline = online,
-                        canSend = iface.optBoolean("can_send", false),
+                        canSend = iface.opt("can_send") as? Boolean,
                         parentName = iface.optString("parent_name").takeIf { it.isNotBlank() },
                         rxBytes = iface.optLong("rx_bytes", 0L),
                         txBytes = iface.optLong("tx_bytes", 0L),
@@ -365,7 +364,7 @@ class InterfaceManagementViewModel
                                 name = name,
                                 type = ifaceMap["type"] as? String ?: name,
                                 isOnline = online,
-                                canSend = ifaceMap["can_send"] as? Boolean ?: false,
+                                canSend = ifaceMap["can_send"] as? Boolean,
                                 parentName = (ifaceMap["parent_name"] as? String)?.takeIf { it.isNotEmpty() },
                                 rxBytes = (ifaceMap["rx_bytes"] as? Number)?.toLong() ?: 0L,
                                 txBytes = (ifaceMap["tx_bytes"] as? Number)?.toLong() ?: 0L,

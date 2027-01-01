@@ -1470,6 +1470,8 @@ fun ColumbaNavigation(
             mapViewModel = mapViewModel,
             displayName = settingsState.displayName,
             identityViewModel = identityViewModel,
+            isSharedInstance = settingsState.isSharedInstance,
+            sharedInstanceOnline = settingsState.sharedInstanceOnline,
         )
     }
 

@@ -2,9 +2,21 @@ package network.columba.app.service
 
 import network.columba.app.viewmodel.UiMessage
 
-/**
- * Result of a manual sync operation.
- */
+/** Identity, relay, and generation of one retrieval attempt. */
+data class SyncAttempt(
+    val id: Long,
+    val identity: String?,
+    val relayHash: String?,
+    val manual: Boolean,
+)
+
+data class SyncAttemptUpdate(
+    val attempt: SyncAttempt,
+    val progress: SyncProgress,
+    val result: SyncResult? = null,
+)
+
+/** Result of a manual sync operation. */
 sealed class SyncResult {
     /** Sync completed successfully */
     data class Success(

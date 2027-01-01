@@ -99,6 +99,6 @@ class ChatsScreenLandscapeTest {
 
         const val LAST_PEER = "Peer 6"
 
-        val PRIMARY_TOP_BAR_ACTIONS = listOf("QR Code", "Sync messages")
+        val PRIMARY_TOP_BAR_ACTIONS = listOf("Open network status", "QR Code", "Sync messages")
     }
 }

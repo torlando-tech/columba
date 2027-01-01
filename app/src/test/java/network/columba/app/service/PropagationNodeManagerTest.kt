@@ -35,6 +35,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -1887,6 +1888,22 @@ class PropagationNodeManagerTest {
     }
 
     @Test
+    fun `fallback result keeps the candidate relay as attempt owner`() = runTest {
+        automaticRetrieval(testDestHash, testDestHash2)
+        myRelayFlow.value = TestFactories.createContactEntity(destinationHash = testDestHash, isMyRelay = true)
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returnsMany
+            listOf(Result.success(noPath), Result.success(PropagationState(0xf4, "failed", 0f, 0)))
+
+        manager.syncWithPropagationNode()
+        runCurrent()
+
+        val update = manager.syncAttemptUpdates.value
+        assertEquals(testDestHash2, update?.attempt?.relayHash)
+        assertTrue(update?.result is SyncResult.Error)
+        assertEquals(0xf4, (update?.result as? SyncResult.Error)?.errorCode)
+    }
+
+    @Test
     fun `recovery checks at most three distinct relays in a cycle`() = runTest {
         val history = automaticRetrieval(testDestHash, testDestHash2, testDestHash3, "dd".repeat(16))
         coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns Result.success(noPath)
@@ -1964,6 +1981,26 @@ class PropagationNodeManagerTest {
         assertNull(manager.lastSyncTimestamp.value)
         assertEquals(testDestHash2, myRelayFlow.value?.destinationHash)
         coVerify { rnsLxmf.setOutboundPropagationNode(match { it != null && it.contentEquals(relayBytes(testDestHash2)) }) }
+    }
+
+    @Test
+    fun `identity change between attempt creation and retrieval aborts success`() = runTest {
+        coEvery { settingsRepository.getAutoSelectPropagationNode() } returns false
+        myRelayFlow.value =
+            TestFactories.createContactEntity(destinationHash = testDestHash, isMyRelay = true)
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns Result.success(completed)
+        var identityReads = 0
+        coEvery { contactRepository.activeIdentityHash() } answers {
+            if (identityReads++ == 0) "local" else "other"
+        }
+
+        manager.syncWithPropagationNode()
+        runCurrent()
+
+        val update = manager.syncAttemptUpdates.value
+        assertEquals("local", update?.attempt?.identity)
+        assertEquals(SyncResult.NoRelay, update?.result)
+        assertNull(manager.lastSyncTimestamp.value)
     }
 
     @Test
@@ -2301,8 +2338,39 @@ class PropagationNodeManagerTest {
         }
 
     @Test
-    fun `triggerSync - emits NoRelay when no relay configured`() =
-        runTest {
+    fun `syncWithPropagationNode publishes terminal attempt evidence`() = runTest {
+        networkStatusFlow.value = NetworkStatus.READY
+        myRelayFlow.value =
+            TestFactories.createContactEntity(
+                destinationHash = testDestHash,
+                isMyRelay = true,
+            )
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns
+            Result.success(PropagationState(0xf0, "failed", 0f, 0))
+
+        manager.syncWithPropagationNode()
+        advanceUntilIdle()
+
+        val update = manager.syncAttemptUpdates.value
+        assertEquals(false, update?.attempt?.manual)
+        assertEquals("local", update?.attempt?.identity)
+        assertEquals(testDestHash, update?.attempt?.relayHash)
+        assertTrue(update?.result is SyncResult.Error)
+    }
+
+    @Test
+    fun `preferred relay hashes expose only enabled selection candidates`() = runTest {
+        val enabled = preferredNode(testDestHash, "ANY")
+        val disabled = preferredNode(testDestHash2, "ANY").copy(enabled = false)
+        every { preferredRepository.observeOrdered() } returns flowOf(listOf(enabled, disabled))
+        preferredListFlow.value = listOf(enabled)
+
+        assertEquals(setOf(testDestHash, testDestHash2), manager.preferredRelayHashes.first())
+        assertEquals(setOf(testDestHash), manager.effectivePreferredRelayHashes.first())
+    }
+
+    @Test
+    fun `triggerSync - emits NoRelay when no relay configured`() = runTest {
             // Given: No relay configured
             advanceUntilIdle()
 

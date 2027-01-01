@@ -416,7 +416,7 @@ class RequesterContactsRouteBindingTest {
                                 onCanAuthenticateWithCredential = { false },
                                 onSetBlockUnknownSenders = {},
                                 onSetAllowCallsFromContactsOnly = {},
-                                onSetNotificationPrivacyLevel = {},
+                                onSetNotificationPrivacyLevel = { true },
                                 onSetAppLockEnabled = {},
                                 onSetAppLockRelockInterval = {},
                                 onSetNotificationsEnabled = {},

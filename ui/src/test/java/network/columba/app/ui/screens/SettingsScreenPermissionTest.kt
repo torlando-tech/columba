@@ -220,6 +220,26 @@ class SettingsScreenPermissionTest {
     }
 
     @Test
+    fun failedPrivacySaveDoesNotRequestPermission() {
+        setNotificationPermission(granted = false)
+
+        val harness = settingsHarness(notificationsEnabled = false)
+        harness.show()
+        val initialLevel = harness.state.value.notificationPrivacyLevel
+        tapMasterSwitch()
+        harness.privacySaveResult = false
+        composeRule
+            .onAllNodes(hasRole(Role.RadioButton) and hasText("Name only", substring = true) and isEnabled())[0]
+            .performClick()
+        composeRule.onNodeWithText("Continue").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(NotificationPrivacyLevel.NAME_ONLY), harness.notificationPrivacySelections)
+        assertEquals(initialLevel, harness.state.value.notificationPrivacyLevel)
+        assertEquals(0, harness.permissionLaunches.launchCount)
+    }
+
+    @Test
     fun grantingPermissionFromToggleRequest_persistsEnabled() {
         setNotificationPermission(granted = false)
 

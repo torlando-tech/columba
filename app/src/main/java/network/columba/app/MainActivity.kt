@@ -1943,7 +1943,7 @@ fun ColumbaNavigation(
                                     crashReportingAvailable = BuildConfig.CRASH_REPORTING_AVAILABLE,
                                     onSetBlockUnknownSenders = settingsViewModel::setBlockUnknownSenders,
                                     onSetAllowCallsFromContactsOnly = settingsViewModel::setAllowCallsFromContactsOnly,
-                                    onSetNotificationPrivacyLevel = settingsViewModel::setNotificationPrivacyLevel,
+                                    onSetNotificationPrivacyLevel = settingsViewModel::saveNotificationPrivacyLevel,
                                     onSetAppLockEnabled = settingsViewModel::setAppLockEnabled,
                                     onSetAppLockRelockInterval = settingsViewModel::setAppLockRelockInterval,
                                     onSetNotificationsEnabled = settingsViewModel::setNotificationsEnabled,

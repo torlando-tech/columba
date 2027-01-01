@@ -2040,18 +2040,17 @@ class SettingsViewModel
          * [NotificationHelper.setMessagePrivacyLevel] so the save runs under the same lock
          * as notification posting, and tightening drops message notifications already shown.
          */
-        fun setNotificationPrivacyLevel(level: NotificationPrivacyLevel) {
-            viewModelScope.launch {
-                try {
-                    notificationHelper.setMessagePrivacyLevel(level)
-                    Log.d(TAG, "Message privacy level: ${level.name}")
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error saving message privacy level", e)
-                }
+        suspend fun saveNotificationPrivacyLevel(level: NotificationPrivacyLevel): Boolean =
+            try {
+                notificationHelper.setMessagePrivacyLevel(level)
+                Log.d(TAG, "Message privacy level: ${level.name}")
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Error saving message privacy level", e)
+                false
             }
-        }
 
         /**
          * Set the master allow-voice-calls setting.

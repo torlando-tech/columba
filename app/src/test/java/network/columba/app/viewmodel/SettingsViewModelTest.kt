@@ -3721,7 +3721,7 @@ class SettingsViewModelTest {
         }
 
     @Test
-    fun `setNotificationPrivacyLevel saves through helper and state follows the stored level`() =
+    fun `saveNotificationPrivacyLevel returns success and state follows the stored level`() =
         runTest {
             val privacyFlow =
                 MutableStateFlow(network.columba.app.data.model.NotificationPrivacyLevel.DEFAULT)
@@ -3736,8 +3736,10 @@ class SettingsViewModelTest {
                     state = awaitItem()
                 }
 
-                viewModel.setNotificationPrivacyLevel(
-                    network.columba.app.data.model.NotificationPrivacyLevel.NAME_ONLY,
+                assertTrue(
+                    viewModel.saveNotificationPrivacyLevel(
+                        network.columba.app.data.model.NotificationPrivacyLevel.NAME_ONLY,
+                    ),
                 )
                 privacyFlow.value = network.columba.app.data.model.NotificationPrivacyLevel.NAME_ONLY
                 state = expectMostRecentItem()
@@ -3755,6 +3757,26 @@ class SettingsViewModelTest {
                     network.columba.app.data.model.NotificationPrivacyLevel.NAME_ONLY,
                 )
             }
+        }
+
+    @Test
+    fun `saveNotificationPrivacyLevel returns false when helper save fails`() =
+        runTest {
+            val privacyFlow =
+                MutableStateFlow(network.columba.app.data.model.NotificationPrivacyLevel.DEFAULT)
+            every { settingsRepository.notificationPrivacyLevelFlow } returns privacyFlow
+            coEvery {
+                notificationHelper.setMessagePrivacyLevel(
+                    network.columba.app.data.model.NotificationPrivacyLevel.NONE,
+                )
+            } throws IOException()
+            viewModel = createViewModel()
+
+            assertFalse(
+                viewModel.saveNotificationPrivacyLevel(
+                    network.columba.app.data.model.NotificationPrivacyLevel.NONE,
+                ),
+            )
         }
 
     @Test

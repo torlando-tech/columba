@@ -64,6 +64,9 @@ class SettingsScreenHarness(
     /** `onSetNotificationPrivacyLevel` selections, in call order. */
     val notificationPrivacySelections = mutableListOf<NotificationPrivacyLevel>()
 
+    /** Return value for privacy saves; false simulates a failed persistence. */
+    var privacySaveResult: Boolean = true
+
     /** Per-type notification preference writes as `name=value`, in call order. */
     val notificationPreferencePersistence = mutableListOf<String>()
 
@@ -117,7 +120,10 @@ class SettingsScreenHarness(
                 onSetAllowCallsFromContactsOnly = {},
                 onSetNotificationPrivacyLevel = { level ->
                     notificationPrivacySelections += level
-                    state.value = state.value.copy(notificationPrivacyLevel = level)
+                    if (privacySaveResult) {
+                        state.value = state.value.copy(notificationPrivacyLevel = level)
+                    }
+                    privacySaveResult
                 },
                 onSetAppLockEnabled = {},
                 onSetAppLockRelockInterval = {},

@@ -132,7 +132,7 @@ fun SettingsScreen(
     onCanAuthenticateWithCredential: () -> Boolean,
     onSetBlockUnknownSenders: (Boolean) -> Unit,
     onSetAllowCallsFromContactsOnly: (Boolean) -> Unit,
-    onSetNotificationPrivacyLevel: (NotificationPrivacyLevel) -> Unit,
+    onSetNotificationPrivacyLevel: suspend (NotificationPrivacyLevel) -> Boolean,
     onSetAppLockEnabled: (Boolean) -> Unit,
     onSetAppLockRelockInterval: (Int) -> Unit,
     onSetNotificationsEnabled: (Boolean) -> Unit,
@@ -273,11 +273,15 @@ fun SettingsScreen(
             },
             confirmButton = {
                 androidx.compose.material3.TextButton(onClick = {
-                    showAlertDisclosure = false
-                    if (disclosurePrivacyLevel != state.notificationPrivacyLevel) {
-                        onSetNotificationPrivacyLevel(disclosurePrivacyLevel)
+                    coroutineScope.launch {
+                        val saved =
+                            disclosurePrivacyLevel == state.notificationPrivacyLevel ||
+                                onSetNotificationPrivacyLevel(disclosurePrivacyLevel)
+                        if (saved) {
+                            showAlertDisclosure = false
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
                     }
-                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }) { Text(stringResource(R.string.chat_alerts_confirm)) }
             },
             dismissButton = {
@@ -504,7 +508,9 @@ fun SettingsScreen(
                     blockedPeerCount = blockedPeerCount,
                     onNavigateToBlockedUsers = onNavigateToBlockedUsers,
                     notificationPrivacyLevel = state.notificationPrivacyLevel,
-                    onNotificationPrivacyLevelChange = { onSetNotificationPrivacyLevel(it) },
+                    onNotificationPrivacyLevelChange = { level ->
+                        coroutineScope.launch { onSetNotificationPrivacyLevel(level) }
+                    },
                     appLockEnabled = appLockEnabled,
                     onAppLockToggle = { enable ->
                         if (!enable) {
@@ -560,7 +566,9 @@ fun SettingsScreen(
                         }
                     },
                     privacyLevel = state.notificationPrivacyLevel,
-                    onPrivacyLevelChange = onSetNotificationPrivacyLevel,
+                    onPrivacyLevelChange = { level ->
+                        coroutineScope.launch { onSetNotificationPrivacyLevel(level) }
+                    },
                     receivedMessage = state.notificationReceivedMessage,
                     onReceivedMessageToggle = onSetNotificationReceivedMessage,
                     receivedMessageFavorite = state.notificationReceivedMessageFavorite,

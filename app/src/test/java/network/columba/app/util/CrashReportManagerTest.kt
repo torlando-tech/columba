@@ -1,8 +1,14 @@
 package network.columba.app.util
 
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.test.runTest
+import network.columba.app.telemetry.CrashReporter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -12,6 +18,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.IOException
 
 @RunWith(RobolectricTestRunner::class)
 class CrashReportManagerTest {
@@ -23,6 +30,54 @@ class CrashReportManagerTest {
         context = ApplicationProvider.getApplicationContext()
         crashReportManager = CrashReportManager(context)
     }
+
+    @Test
+    fun failedStartupCommitUndoesPersistedGrantAndNeverEnablesReporter() =
+        runTest {
+            val prefs = context.getSharedPreferences("crash_data", Context.MODE_PRIVATE)
+            val failingPrefs =
+                object : SharedPreferences by prefs {
+                    override fun edit(): SharedPreferences.Editor {
+                        val editor = prefs.edit()
+                        return object : SharedPreferences.Editor by editor {
+                            override fun putBoolean(
+                                key: String,
+                                value: Boolean,
+                            ): SharedPreferences.Editor {
+                                editor.putBoolean(key, value)
+                                return this
+                            }
+
+                            override fun commit(): Boolean {
+                                // Android updates memory even when persisting to disk fails.
+                                editor.apply()
+                                return false
+                            }
+                        }
+                    }
+                }
+            val failingContext =
+                object : ContextWrapper(context) {
+                    override fun getSharedPreferences(
+                        name: String,
+                        mode: Int,
+                    ): SharedPreferences = failingPrefs
+                }
+            val manager = CrashReportManager(failingContext)
+            val reporter = mockk<CrashReporter>()
+            every { reporter.setEnabled(any()) } returns Unit
+            val writes = mutableListOf<Boolean>()
+            try {
+                manager.updateCrashReportingConsent(true, reporter) { writes.add(it) }
+                throw AssertionError("A failed startup commit must report failure")
+            } catch (error: IOException) {
+                assertEquals("Unable to persist crash reporting consent", error.message)
+            }
+            assertEquals(listOf(true, false), writes)
+            assertFalse(manager.isCrashReportingConsentGranted())
+            verify(exactly = 0) { reporter.setEnabled(true) }
+            verify(exactly = 1) { reporter.setEnabled(false) }
+        }
 
     // ========== Privacy Filtering Tests ==========
 

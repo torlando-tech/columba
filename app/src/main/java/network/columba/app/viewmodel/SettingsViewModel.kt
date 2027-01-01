@@ -2104,10 +2104,14 @@ class SettingsViewModel
          */
         fun setCrashReportingEnabled(enabled: Boolean) {
             viewModelScope.launch {
-                crashReportManager.updateCrashReportingConsent(enabled) { granted ->
-                    settingsRepository.setCrashReportingConsent(granted)
+                try {
+                    crashReportManager.updateCrashReportingConsent(enabled) { granted ->
+                        settingsRepository.setCrashReportingConsent(granted)
+                    }
+                    Log.d(TAG, "Crash reporting ${if (enabled) "enabled" else "disabled"}")
+                } catch (error: java.io.IOException) {
+                    Log.e(TAG, "Could not save crash reporting preference", error)
                 }
-                Log.d(TAG, "Crash reporting ${if (enabled) "enabled" else "disabled"}")
             }
         }
 

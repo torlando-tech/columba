@@ -1,6 +1,7 @@
 package network.columba.app.telemetry
 
 import android.content.Context
+import java.io.IOException
 
 /** Durable authorization and cleanup journal shared by the consent coordinator and reporter. */
 internal class CrashReportingConsentStore(context: Context) {
@@ -14,18 +15,18 @@ internal class CrashReportingConsentStore(context: Context) {
         val editor = prefs.edit().putBoolean("crash_reporting_consent", granted)
         // One atomic commit: a later grant must not erase an interrupted revocation's journal.
         if (!granted) editor.putBoolean(KEY_CACHE_PURGE_REQUIRED, true)
-        check(editor.commit()) { "Unable to persist crash reporting consent" }
+        if (!editor.commit()) throw IOException("Unable to persist crash reporting consent")
     }
 
     fun requireCachePurge() {
-        check(prefs.edit().putBoolean(KEY_CACHE_PURGE_REQUIRED, true).commit()) {
-            "Unable to persist crash reporting cleanup requirement"
+        if (!prefs.edit().putBoolean(KEY_CACHE_PURGE_REQUIRED, true).commit()) {
+            throw IOException("Unable to persist crash reporting cleanup requirement")
         }
     }
 
     fun markCachePurged() {
-        check(prefs.edit().putBoolean(KEY_CACHE_PURGE_REQUIRED, false).commit()) {
-            "Unable to persist completed crash reporting cleanup"
+        if (!prefs.edit().putBoolean(KEY_CACHE_PURGE_REQUIRED, false).commit()) {
+            throw IOException("Unable to persist completed crash reporting cleanup")
         }
     }
 

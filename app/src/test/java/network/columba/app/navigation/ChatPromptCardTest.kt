@@ -18,11 +18,16 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.data.model.NotificationPrivacyLevel
@@ -57,6 +62,7 @@ class ChatPromptCardTest {
     private fun showReplyPrompt(
         model: ChatPromptViewModel,
         registry: RecordingActivityResultRegistry,
+        owner: LifecycleOwner? = null,
     ) {
         shadowOf(ApplicationProvider.getApplicationContext<Application>())
             .denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
@@ -66,6 +72,7 @@ class ChatPromptCardTest {
             ColumbaTheme {
                 CompositionLocalProvider(
                     LocalActivityResultRegistryOwner provides RecordingActivityResultRegistryOwner(registry),
+                    LocalLifecycleOwner provides (owner ?: LocalLifecycleOwner.current),
                 ) {
                     rememberChatPrompt(model) { error("Unexpected backup navigation") }?.invoke()
                 }
@@ -137,6 +144,10 @@ class ChatPromptCardTest {
     fun confirmingReviewSavesPrivacyAndRequestsPermissionOnce() {
         val registry = RecordingActivityResultRegistry()
         val model = mockk<ChatPromptViewModel>()
+        every { model.recordPermissionRequest() } answers {
+            assertEquals(1, registry.launchCount)
+            Job().also { it.complete() }
+        }
         coEvery { model.prepareAlerts("a", NotificationPrivacyLevel.NAME_ONLY) } returns true
         showReplyPrompt(model, registry)
 
@@ -147,7 +158,31 @@ class ChatPromptCardTest {
 
         coVerify(exactly = 1) { model.prepareAlerts("a", NotificationPrivacyLevel.NAME_ONLY) }
         assertEquals(1, registry.launchCount)
+        verify(exactly = 1) { model.recordPermissionRequest() }
         assertEquals(Manifest.permission.POST_NOTIFICATIONS, registry.launchedInput)
+    }
+
+    @Test
+    fun destroyingPausedScreenBeforeLaunchLeavesPermissionUnrequested() {
+        val registry = RecordingActivityResultRegistry()
+        val owner =
+            object : LifecycleOwner {
+                override val lifecycle = LifecycleRegistry(this)
+            }
+        compose.runOnUiThread { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
+        val model = mockk<ChatPromptViewModel>()
+        coEvery { model.prepareAlerts("a", any()) } coAnswers {
+            owner.lifecycle.currentState = Lifecycle.State.STARTED
+            true
+        }
+        showReplyPrompt(model, registry, owner)
+        compose.onNodeWithText("Choose previews").performClick()
+        compose.onNodeWithText("Continue").performClick()
+        compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.DESTROYED }
+        compose.waitForIdle()
+        coVerify(exactly = 1) { model.prepareAlerts("a", any()) }
+        verify(exactly = 0) { model.recordPermissionRequest() }
+        assertEquals(0, registry.launchCount)
     }
 
     @Test
@@ -163,6 +198,7 @@ class ChatPromptCardTest {
         compose.waitForIdle()
 
         coVerify(exactly = 1) { model.prepareAlerts("a", NotificationPrivacyLevel.NAME_ONLY) }
+        verify(exactly = 0) { model.recordPermissionRequest() }
         assertEquals(0, registry.launchCount)
         assertNull(registry.launchedInput)
     }

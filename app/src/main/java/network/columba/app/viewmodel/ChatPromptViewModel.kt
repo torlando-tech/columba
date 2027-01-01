@@ -79,7 +79,6 @@ class ChatPromptViewModel
             try {
                 if (identities.getActiveIdentitySync()?.identityHash == hash) {
                     notifications.setMessagePrivacyLevel(level)
-                    settings.markNotificationPermissionRequested()
                     identities.getActiveIdentitySync()?.identityHash == hash
                 } else {
                     false
@@ -88,7 +87,7 @@ class ChatPromptViewModel
                 false
             }
 
-        internal fun recordExistingGrant() =
+        internal fun recordPermissionRequest() =
             viewModelScope.launch {
                 try {
                     settings.markNotificationPermissionRequested()
@@ -117,9 +116,11 @@ class ChatPromptViewModel
             viewModelScope.launch {
                 if (BuildConfig.CRASH_REPORTING_AVAILABLE) {
                     try {
-                        reporting.updateCrashReportingConsent(true) { settings.setCrashReportingConsent(it) }
-                    } catch (_: IOException) {
-                        // Consent did not persist. The reporter stays off and the offer remains eligible.
+                        reporting.updateCrashReportingConsent(true) { granted ->
+                            if (granted) settings.setCrashReportingConsent(true) else settings.clearFailedReportingGrant()
+                        }
+                    } catch (error: IOException) {
+                        android.util.Log.w("ChatPromptViewModel", "Could not enable crash reporting", error)
                     }
                 }
             }

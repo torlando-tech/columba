@@ -3,7 +3,6 @@ package network.columba.app.viewmodel
 import app.cash.turbine.test
 import io.mockk.coEvery
 import io.mockk.coVerify
-import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
@@ -63,7 +62,7 @@ class ChatPromptViewModelTest {
     @Test
     fun existingGrantRecordsLocalHistoryWithoutDismissingTheOffer() =
         runTest {
-            val job = model.recordExistingGrant()
+            val job = model.recordPermissionRequest()
             job.join()
             assertFalse(job.isCancelled)
             coVerify { settings.markNotificationPermissionRequested() }
@@ -117,13 +116,10 @@ class ChatPromptViewModelTest {
     fun privacyIsSavedBeforeRequestAndFailureDoesNotLaunch() =
         runTest {
             assertTrue(model.prepareAlerts("a", NotificationPrivacyLevel.NAME_ONLY))
-            coVerifyOrder {
-                helper.setMessagePrivacyLevel(NotificationPrivacyLevel.NAME_ONLY)
-                settings.markNotificationPermissionRequested()
-            }
+            coVerify { helper.setMessagePrivacyLevel(NotificationPrivacyLevel.NAME_ONLY) }
             coEvery { helper.setMessagePrivacyLevel(any()) } throws IOException()
             assertFalse(model.prepareAlerts("a", NotificationPrivacyLevel.FULL))
-            coVerify(exactly = 1) { settings.markNotificationPermissionRequested() }
+            coVerify(exactly = 0) { settings.markNotificationPermissionRequested() }
         }
 
     @Test
@@ -133,6 +129,7 @@ class ChatPromptViewModelTest {
             assertFalse(model.prepareAlerts("a", NotificationPrivacyLevel.NONE))
             assertFalse(model.prepareAlerts("a", NotificationPrivacyLevel.FULL))
             coVerify(exactly = 1) { helper.setMessagePrivacyLevel(any()) }
+            coVerify(exactly = 0) { settings.markNotificationPermissionRequested() }
         }
 
     @Test
@@ -149,6 +146,23 @@ class ChatPromptViewModelTest {
             } else {
                 assertNull(persisted)
             }
+        }
+
+    @Test
+    fun failedStartupGrantLeavesTheOfferRetryable() =
+        runTest {
+            if (!BuildConfig.CRASH_REPORTING_AVAILABLE) return@runTest
+            coEvery { reporting.updateCrashReportingConsent(true, any(), any()) } coAnswers {
+                val persist = thirdArg<suspend (Boolean) -> Unit>()
+                persist(true)
+                persist(false)
+                throw IOException("Startup preference write failed")
+            }
+            val attempt = model.enableReporting()
+            attempt.join()
+            assertFalse(attempt.isCancelled)
+            coVerify { settings.clearFailedReportingGrant() }
+            coVerify(exactly = 0) { settings.markCrashReportingPromptSeen() }
         }
 
     @Test

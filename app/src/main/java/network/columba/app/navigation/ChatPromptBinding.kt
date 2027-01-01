@@ -77,7 +77,7 @@ internal fun rememberChatPrompt(
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         if (!missing && current.preferences.offerReplies && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             // An existing grant may later be revoked. Leave re-enabling it to Settings.
-            model.recordExistingGrant()
+            model.recordPermissionRequest()
         }
         selected = current.select(missing, BatteryOptimizationManager.shouldPromptForExemption(context))
         onPauseOrDispose {}
@@ -98,7 +98,12 @@ internal fun rememberChatPrompt(
                 if (!model.prepareAlerts(current.hash, level)) {
                     Toast.makeText(context, R.string.chat_alerts_failed, Toast.LENGTH_LONG).show()
                 } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    lifecycle.withResumed { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                    lifecycle.withResumed {
+                        if (opportunity?.hash == current.hash) {
+                            launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            model.recordPermissionRequest()
+                        }
+                    }
                 }
             }
         }

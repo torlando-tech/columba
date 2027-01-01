@@ -369,10 +369,15 @@ def ensure_screen_sleep(adb: dc.AdbClient) -> str:
     return state
 
 
+def _linux_comm_name(thread_name: str) -> str:
+    """Return the 15-byte Linux task comm form of an ASCII thread name."""
+    return thread_name.encode("ascii")[:15].decode("ascii")
+
+
 def verify_arm_state(adb: dc.AdbClient, spec: dict[str, Any]) -> dict[str, Any]:
     """Packaged-build feature verification: process state, interface types,
-    consent state, watchdog threads. Build-side evidence (no upload task ran,
-    empty DSN) is recorded by build_arms.sh from the Gradle invocation."""
+    consent state, and consent-gated Sentry diagnostic threads. Build-side evidence
+    (no upload task ran, empty DSN) is recorded by build_arms.sh from Gradle."""
     package = spec["package"]
     pids = dc.discover_pids(adb)
     if pids["app"] is None or pids["service"] is None:
@@ -393,21 +398,24 @@ def verify_arm_state(adb: dc.AdbClient, spec: dict[str, Any]) -> dict[str, Any]:
         comm = adb.allow(f"cat /proc/{app_pid}/task/{tid.strip()}/comm", timeout=5.0)
         if comm:
             comm_names.add(comm.strip())
+    if not comm_names:
+        raise dc.DeviceError(f"{package}: cannot verify diagnostics without readable app threads")
     state: dict[str, Any] = {
         "package": package,
         "pids": pids,
         "interface_types": interface_types,
         "crash_reporting_consent_granted": consent_granted,
         "sentry_flavor": spec["sentry"],
-        "watchdog_thread_present": "columba-anr-wat" in comm_names,
+        "watchdog_thread_present": _linux_comm_name("|ANR-WatchDog|") in comm_names,
+        "memory_sampler_thread_present": _linux_comm_name("columba-memory-diagnostics") in comm_names,
         "threads": sorted(comm_names)[:40],
     }
     if interface_types != ["TCPClientInterface"]:
         raise dc.DeviceError(f"{package}: expected only TCPClientInterface, got {interface_types}")
     if consent_granted:
         raise dc.DeviceError(f"{package}: consent must stay off")
-    if spec["sentry"] and state["watchdog_thread_present"]:
-        raise dc.DeviceError(f"{package}: sentry initialized without consent/DSN")
+    if state["watchdog_thread_present"] or state["memory_sampler_thread_present"]:
+        raise dc.DeviceError(f"{package}: sentry diagnostics initialized without consent/DSN")
     return state
 
 

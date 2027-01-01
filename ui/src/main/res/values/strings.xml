@@ -3066,6 +3066,9 @@
     <string name="offline_map_no_results">No results found</string>
     <!-- Network status sheet and Chats app-bar entry -->
     <string name="network_status_open">Open network status</string>
+    <string name="network_status_indicator_online">Connected to the network</string>
+    <string name="network_status_indicator_lora_only">Connected over LoRa only</string>
+    <string name="network_status_indicator_offline">Disconnected from the network</string>
     <string name="network_status_title">Network status</string>
     <string name="network_status_close">Close network status</string>
     <string name="network_status_readiness_unknown">Network status unknown</string>

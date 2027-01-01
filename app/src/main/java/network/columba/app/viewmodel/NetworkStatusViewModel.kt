@@ -36,12 +36,24 @@ private data class NetworkStatusContext(
 )
 
 private fun NetworkStatusContext.sameAttemptOwnership(other: NetworkStatusContext): Boolean {
-    val relayHash = (relayState as? RelayLoadState.Loaded)?.relay?.destinationHash
-    val otherRelayHash = (other.relayState as? RelayLoadState.Loaded)?.relay?.destinationHash
+    val loaded = relayState as? RelayLoadState.Loaded
+    val otherLoaded = other.relayState as? RelayLoadState.Loaded
     return identity == other.identity &&
-        relayHash == otherRelayHash &&
+        loaded?.relay?.destinationHash == otherLoaded?.relay?.destinationHash &&
+        loaded?.ownerIdentityHash == otherLoaded?.ownerIdentityHash &&
         (relayState is RelayLoadState.Loading) ==
         (other.relayState is RelayLoadState.Loading)
+}
+
+private fun NetworkStatusContext.ownedRelay(): RelayInfo? {
+    val loaded = relayState as? RelayLoadState.Loaded ?: return null
+    return loaded.relay?.takeIf { identity != null && loaded.ownerIdentityHash == identity }
+}
+
+private fun NetworkStatusContext.hasRelayOwnershipMismatch(): Boolean {
+    val loaded = relayState as? RelayLoadState.Loaded ?: return false
+    val relay = loaded.relay ?: return false
+    return relay.destinationHash.isNotEmpty() && loaded.ownerIdentityHash != identity
 }
 
 private data class RelayEvidence(
@@ -56,7 +68,8 @@ private data class NetworkStatusSnapshot(
     val evidence: RelayEvidence,
     val syncProgress: SyncProgress,
     val networkStatus: NetworkStatus,
-    val manualResult: SyncResult?,
+    val attemptResult: SyncResult?,
+    val nextScheduledCheckAtMs: Long?,
 )
 
 private data class ManualProjection(
@@ -134,14 +147,16 @@ class NetworkStatusViewModel @Inject constructor(
                 relayEvidence(relayContext),
                 manualProjection,
                 rnsCore.networkStatus,
-            ) { evidence, manual, networkStatus ->
+                propagationNodeManager.nextScheduledRetrievalAtMs,
+            ) { evidence, manual, networkStatus, nextScheduledCheck ->
                 val currentManual =
                     manual.takeIf { it.context?.sameAttemptOwnership(relayContext) == true }
                 NetworkStatusSnapshot(
                     evidence = evidence,
                     syncProgress = currentManual?.progress ?: SyncProgress.Idle,
                     networkStatus = networkStatus,
-                    manualResult = currentManual?.result,
+                    attemptResult = currentManual?.result,
+                    nextScheduledCheckAtMs = nextScheduledCheck,
                 )
             }.map { snapshot -> project(relayContext, snapshot) }
         }.stateIn(
@@ -152,7 +167,7 @@ class NetworkStatusViewModel @Inject constructor(
 
     private fun relayEvidence(context: NetworkStatusContext): Flow<RelayEvidence> {
         val identity = context.identity
-        val relayHash = (context.relayState as? RelayLoadState.Loaded)?.relay?.destinationHash
+        val relayHash = context.ownedRelay()?.destinationHash
         val healthFlow: Flow<AutomaticRelayHealth?> =
             if (identity == null || relayHash == null) {
                 flowOf(null)
@@ -163,7 +178,7 @@ class NetworkStatusViewModel @Inject constructor(
             }
         return combine(
             healthFlow,
-            propagationNodeManager.preferredRelayHashes,
+            propagationNodeManager.effectivePreferredRelayHashes,
             settingsRepository.autoSelectPropagationNodeFlow,
             settingsRepository.autoRetrieveEnabledFlow,
             settingsRepository.retrievalIntervalSecondsFlow,
@@ -250,9 +265,9 @@ class NetworkStatusViewModel @Inject constructor(
         context: NetworkStatusContext,
         attempt: SyncAttempt,
     ): Boolean {
-        val relayState = context.relayState as? RelayLoadState.Loaded ?: return false
+        val relay = context.ownedRelay() ?: return false
         return context.identity == attempt.identity &&
-            relayState.relay?.destinationHash == attempt.relayHash
+            relay.destinationHash == attempt.relayHash
     }
 
     private fun SyncProgress.isActive(): Boolean =
@@ -264,8 +279,7 @@ class NetworkStatusViewModel @Inject constructor(
         val coolingDown: Boolean,
     )
 
-    private fun currentRelay(context: NetworkStatusContext): RelayInfo? =
-        (context.relayState as? RelayLoadState.Loaded)?.relay?.takeIf { context.identity != null }
+    private fun currentRelay(context: NetworkStatusContext): RelayInfo? = context.ownedRelay()
 
     private fun currentHealth(
         context: NetworkStatusContext,
@@ -278,61 +292,53 @@ class NetworkStatusViewModel @Inject constructor(
         }
     }
 
-    private fun manualFailure(manualResult: SyncResult?): RelayFailure? =
-        when (manualResult) {
+    private fun attemptFailure(attemptResult: SyncResult?): RelayFailure? =
+        when (attemptResult) {
             is SyncResult.Success -> RelayFailure.NONE
             is SyncResult.Timeout -> RelayFailure.TIMEOUT
-            is SyncResult.Error -> relayFailure(manualResult.errorCode)
+            is SyncResult.Error -> relayFailure(attemptResult.errorCode)
             SyncResult.NoRelay -> null
             null -> null
         }
 
-    private fun scheduledNextCheck(
-        health: AutomaticRelayHealth?,
-        useHealthResult: Boolean,
+    private fun schedulerNextCheck(
+        scheduledAtMs: Long?,
+        enabled: Boolean,
         now: Long,
-    ): Long? =
-        health?.retryAt?.takeIf {
-            useHealthResult &&
-                it != Long.MAX_VALUE &&
-                it > now &&
-                health.reason != "complete" &&
-                health.reason != "access_denied"
-        }
+    ): Long? = scheduledAtMs?.takeIf { enabled && it > now }
 
     private fun isCoolingDown(
         health: AutomaticRelayHealth?,
         useHealthResult: Boolean,
-        nextCheckAtMs: Long?,
         now: Long,
     ): Boolean =
         useHealthResult &&
             health != null &&
             health.reason != "complete" &&
             health.reason != "access_denied" &&
-            health.paused(now) &&
-            nextCheckAtMs != null
+            health.paused(now)
 
     private fun relayOutcome(
         health: AutomaticRelayHealth?,
-        manualResult: SyncResult?,
+        attemptResult: SyncResult?,
+        scheduledAtMs: Long?,
+        autoRetrieveEnabled: Boolean,
         now: Long,
         checking: Boolean,
     ): RelayOutcome {
-        val useHealthResult = manualResult == null || manualResult is SyncResult.NoRelay
+        val useHealthResult = attemptResult == null || attemptResult is SyncResult.NoRelay
         val failure =
             if (useHealthResult) {
                 health?.let { relayFailure(it.reason) } ?: RelayFailure.NONE
             } else {
-                manualFailure(manualResult) ?: RelayFailure.NONE
+                attemptFailure(attemptResult) ?: RelayFailure.NONE
             }
         val nextCheckAtMs =
-            if (checking) null else scheduledNextCheck(health, useHealthResult, now)
+            if (checking) null else schedulerNextCheck(scheduledAtMs, autoRetrieveEnabled, now)
         return RelayOutcome(
             failure = failure,
             nextCheckAtMs = nextCheckAtMs,
-            coolingDown =
-                !checking && isCoolingDown(health, useHealthResult, nextCheckAtMs, now),
+            coolingDown = !checking && isCoolingDown(health, useHealthResult, now),
         )
     }
 
@@ -341,18 +347,18 @@ class NetworkStatusViewModel @Inject constructor(
         evidence: RelayEvidence,
         relay: RelayInfo?,
         health: AutomaticRelayHealth?,
-        manualResult: SyncResult?,
+        attemptResult: SyncResult?,
         checking: Boolean,
         coolingDown: Boolean,
     ): OfflineMessagesStatus =
         when {
-            context.identity == null -> OfflineMessagesStatus.UNKNOWN
+            context.identity == null || context.hasRelayOwnershipMismatch() -> OfflineMessagesStatus.UNKNOWN
             checking -> OfflineMessagesStatus.CHECKING
-            !evidence.autoRetrieveEnabled -> OfflineMessagesStatus.DISABLED
             context.relayState is RelayLoadState.Loading -> OfflineMessagesStatus.UNKNOWN
-            manualResult is SyncResult.Success -> OfflineMessagesStatus.SUCCESS
-            manualResult is SyncResult.Timeout || manualResult is SyncResult.Error ->
+            attemptResult is SyncResult.Success -> OfflineMessagesStatus.SUCCESS
+            attemptResult is SyncResult.Timeout || attemptResult is SyncResult.Error ->
                 OfflineMessagesStatus.FAILURE
+            !evidence.autoRetrieveEnabled -> OfflineMessagesStatus.DISABLED
             relay == null ->
                 if (evidence.autoSelectEnabled) {
                     OfflineMessagesStatus.WAITING_FOR_CANDIDATE
@@ -371,7 +377,8 @@ class NetworkStatusViewModel @Inject constructor(
         relay: RelayInfo?,
     ): RelaySelection =
         when {
-            context.identity == null || context.relayState is RelayLoadState.Loading ->
+            context.identity == null || context.hasRelayOwnershipMismatch() ||
+                context.relayState is RelayLoadState.Loading ->
                 RelaySelection.UNKNOWN
             relay == null ->
                 if (evidence.autoSelectEnabled) {
@@ -379,9 +386,9 @@ class NetworkStatusViewModel @Inject constructor(
                 } else {
                     RelaySelection.NONE
                 }
+            !relay.isAutoSelected -> RelaySelection.MANUAL
             relay.destinationHash in evidence.preferredRelayHashes -> RelaySelection.PREFERRED
-            relay.isAutoSelected -> RelaySelection.AUTOMATIC
-            else -> RelaySelection.MANUAL
+            else -> RelaySelection.AUTOMATIC
         }
 
     private fun project(
@@ -392,16 +399,24 @@ class NetworkStatusViewModel @Inject constructor(
         val relay = currentRelay(context)
         val health = currentHealth(context, evidence, relay)
         val now = timeProvider.millis()
-        val manualResult = snapshot.manualResult
+        val attemptResult = snapshot.attemptResult
         val checking = snapshot.syncProgress.isActive()
-        val outcome = relayOutcome(health, manualResult, now, checking)
+        val outcome =
+            relayOutcome(
+                health = health,
+                attemptResult = attemptResult,
+                scheduledAtMs = snapshot.nextScheduledCheckAtMs,
+                autoRetrieveEnabled = evidence.autoRetrieveEnabled,
+                now = now,
+                checking = checking,
+            )
         val status =
             offlineStatus(
                 context = context,
                 evidence = evidence,
                 relay = relay,
                 health = health,
-                manualResult = manualResult,
+                attemptResult = attemptResult,
                 checking = checking,
                 coolingDown = outcome.coolingDown,
             )

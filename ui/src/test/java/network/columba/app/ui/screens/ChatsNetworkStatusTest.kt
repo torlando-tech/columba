@@ -5,6 +5,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -12,6 +15,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import network.columba.app.test.ChatsScreenFixture
 import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.viewmodel.InterfaceManagementState
+import network.columba.app.viewmodel.NetworkReadiness
+import network.columba.app.viewmodel.NetworkStatusUiState
+import network.columba.app.viewmodel.TransportInterfaceInfo
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -41,6 +48,40 @@ class ChatsNetworkStatusTest {
 
         composeRule.onNodeWithText("Network status").assertIsDisplayed()
         composeRule.onNodeWithText("Offline messages").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun networkStatusIndicatorExposesReadinessAsStateDescription() {
+        assertIndicatorDescription(
+            readiness = NetworkReadiness.READY,
+            interfaces = interfacesWithOnlineTransports("TCPClientInterface"),
+            expected = "Connected to the network",
+        )
+    }
+
+    @Test
+    fun networkStatusIndicatorDescribesStartingState() {
+        assertIndicatorDescription(
+            readiness = NetworkReadiness.INITIALIZING,
+            expected = "Starting network connections",
+        )
+    }
+
+    @Test
+    fun networkStatusIndicatorDescribesDisconnectedState() {
+        assertIndicatorDescription(
+            readiness = NetworkReadiness.SHUTDOWN,
+            expected = "Disconnected from the network",
+        )
+    }
+
+    @Test
+    fun networkStatusIndicatorDescribesLoRaOnlyConnection() {
+        assertIndicatorDescription(
+            readiness = NetworkReadiness.READY,
+            interfaces = interfacesWithOnlineTransports("RNodeInterface"),
+            expected = "Connected over LoRa only",
+        )
     }
 
     @Test
@@ -97,4 +138,37 @@ class ChatsNetworkStatusTest {
 
         assertEquals(1, checkNowCount)
     }
+
+    private fun assertIndicatorDescription(
+        readiness: NetworkReadiness,
+        interfaces: InterfaceManagementState = InterfaceManagementState(),
+        expected: String,
+    ) {
+        composeRule.setContent {
+            ChatsScreenFixture(
+                networkStatusState = NetworkStatusUiState(readiness = readiness),
+                interfaceManagementState = interfaces,
+            ).Render()
+        }
+
+        composeRule.onNodeWithContentDescription("Open network status")
+            .assert(
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, expected),
+            )
+    }
+
+    private fun interfacesWithOnlineTransports(vararg types: String) =
+        InterfaceManagementState(
+            isLoading = false,
+            transportInterfaces =
+                types.map { type ->
+                    TransportInterfaceInfo(
+                        name = type,
+                        type = type,
+                        isOnline = true,
+                        canSend = true,
+                        parentName = null,
+                    )
+                },
+        )
 }

@@ -50,11 +50,14 @@ class NetworkStatusViewModelTest {
     private val callHistoryRepository = mockk<CallHistoryRepository>()
     private val identity = MutableStateFlow<String?>("identity-a")
     private val relayState =
-        MutableStateFlow<RelayLoadState>(RelayLoadState.Loaded(relay()))
-    private val preferredRelayHashes = MutableStateFlow(emptySet<String>())
+        MutableStateFlow<RelayLoadState>(
+            RelayLoadState.Loaded(relay(), ownerIdentityHash = "identity-a"),
+        )
+    private val effectivePreferredRelayHashes = MutableStateFlow(emptySet<String>())
     private val autoSelectEnabled = MutableStateFlow(true)
     private val autoRetrieveEnabled = MutableStateFlow(true)
     private val retrievalIntervalSeconds = MutableStateFlow(3600)
+    private val nextScheduledRetrievalAtMs = MutableStateFlow<Long?>(null)
     private val syncProgress = MutableStateFlow<SyncProgress>(SyncProgress.Idle)
     private val networkStatus = MutableStateFlow<NetworkStatus>(NetworkStatus.READY)
     private val history = MutableStateFlow<Map<String, AutomaticRelayHealth>>(emptyMap())
@@ -65,7 +68,8 @@ class NetworkStatusViewModelTest {
         Dispatchers.setMain(dispatcher)
         every { callHistoryRepository.observeActiveIdentityHash() } returns identity
         every { propagationNodeManager.currentRelayState } returns relayState
-        every { propagationNodeManager.preferredRelayHashes } returns preferredRelayHashes
+        every { propagationNodeManager.effectivePreferredRelayHashes } returns effectivePreferredRelayHashes
+        every { propagationNodeManager.nextScheduledRetrievalAtMs } returns nextScheduledRetrievalAtMs
         every { propagationNodeManager.syncProgress } returns syncProgress
         every { propagationNodeManager.syncAttemptUpdates } returns syncAttemptUpdates
         every { rnsCore.networkStatus } returns networkStatus
@@ -184,15 +188,29 @@ class NetworkStatusViewModelTest {
     }
 
     @Test
-    fun `finite future retry is cooldown with next check`() = runTest {
+    fun `finite future retry is cooldown without an invented next check`() = runTest {
         val retryAt = now + 60_000L
         history.value = mapOf("relay-a" to health(reason = "no_path", retryAt = retryAt))
 
         val state = viewModel().state.first { it.status == OfflineMessagesStatus.COOLDOWN }
 
         assertEquals(RelayFailure.NO_PATH, state.failure)
-        assertEquals(retryAt, state.nextCheckAtMs)
+        assertNull(state.nextCheckAtMs)
         assertEquals(true, state.coolingDown)
+    }
+
+    @Test
+    fun `scheduler deadline is projected only while automatic retrieval is enabled`() = runTest {
+        val nextCheck = now + 120_000L
+        nextScheduledRetrievalAtMs.value = nextCheck
+        val model = viewModel()
+
+        val scheduled = model.state.first { it.nextCheckAtMs == nextCheck }
+        assertEquals(nextCheck, scheduled.nextCheckAtMs)
+
+        autoRetrieveEnabled.value = false
+        val disabled = model.state.first { it.autoRetrieveEnabled == false }
+        assertNull(disabled.nextCheckAtMs)
     }
 
     @Test
@@ -236,7 +254,8 @@ class NetworkStatusViewModelTest {
         val model = viewModel()
         model.state.first { it.status == OfflineMessagesStatus.SUCCESS }
 
-        relayState.value = RelayLoadState.Loaded(relay(hash = "relay-b", name = "Relay B"))
+        relayState.value =
+            RelayLoadState.Loaded(relay(hash = "relay-b", name = "Relay B"), ownerIdentityHash = "identity-a")
 
         val switched = model.state.first { it.relayName == "Relay B" && it.lastAttemptAtMs == null }
         assertEquals(OfflineMessagesStatus.UNKNOWN, switched.status)
@@ -281,7 +300,8 @@ class NetworkStatusViewModelTest {
         advanceUntilIdle()
         assertEquals(OfflineMessagesStatus.CHECKING, model.state.value.status)
 
-        relayState.value = RelayLoadState.Loaded(relay(automatic = false))
+        relayState.value =
+            RelayLoadState.Loaded(relay(automatic = false), ownerIdentityHash = "identity-a")
         advanceUntilIdle()
         assertEquals(OfflineMessagesStatus.CHECKING, model.state.value.status)
 
@@ -311,7 +331,8 @@ class NetworkStatusViewModelTest {
         advanceUntilIdle()
         assertEquals(OfflineMessagesStatus.CHECKING, model.state.value.status)
 
-        relayState.value = RelayLoadState.Loaded(relay(hash = "relay-b", name = "Relay B"))
+        relayState.value =
+            RelayLoadState.Loaded(relay(hash = "relay-b", name = "Relay B"), ownerIdentityHash = "identity-a")
         advanceUntilIdle()
         emitUpdate(
             SyncAttemptUpdate(
@@ -325,7 +346,8 @@ class NetworkStatusViewModelTest {
         assertEquals(OfflineMessagesStatus.UNKNOWN, model.state.value.status)
         assertEquals(RelayFailure.NONE, model.state.value.failure)
 
-        relayState.value = RelayLoadState.Loaded(relay(hash = "relay-a", name = "Relay A"))
+        relayState.value =
+            RelayLoadState.Loaded(relay(hash = "relay-a", name = "Relay A"), ownerIdentityHash = "identity-a")
         advanceUntilIdle()
         emitUpdate(
             SyncAttemptUpdate(
@@ -357,10 +379,121 @@ class NetworkStatusViewModelTest {
 
         identity.value = "identity-b"
 
-        val switched = model.state.first { it.relayName == "Relay A" && it.lastAttemptAtMs == null }
+        val switched = model.state.first { it.relayName == null && it.lastAttemptAtMs == null }
         assertEquals(OfflineMessagesStatus.UNKNOWN, switched.status)
+        assertEquals(RelaySelection.UNKNOWN, switched.relaySelection)
         assertEquals(RelayFailure.NONE, switched.failure)
         assertNull(switched.lastConfirmedAtMs)
         assertNull(switched.nextCheckAtMs)
+    }
+
+    @Test
+    fun `identity switch cannot reuse new identity health for an unowned relay`() = runTest {
+        history.value =
+            mapOf(
+                "relay-a" to
+                    health(
+                        identity = "identity-b",
+                        reason = "complete",
+                        succeeded = now - 500L,
+                        failures = 0,
+                        retryAt = 0L,
+                    ),
+            )
+        val model = viewModel()
+        backgroundScope.launch { model.state.collect {} }
+        model.state.first { it.relayName == "Relay A" }
+
+        identity.value = "identity-b"
+        advanceUntilIdle()
+
+        assertEquals(OfflineMessagesStatus.UNKNOWN, model.state.value.status)
+        assertNull(model.state.value.lastConfirmedAtMs)
+    }
+
+    @Test
+    fun `matching identity and relay owner restores relay health`() = runTest {
+        history.value =
+            mapOf(
+                "relay-a" to
+                    health(
+                        identity = "identity-b",
+                        reason = "complete",
+                        succeeded = now - 500L,
+                        failures = 0,
+                        retryAt = 0L,
+                    ),
+            )
+        val model = viewModel()
+        backgroundScope.launch { model.state.collect {} }
+        model.state.first { it.relayName == "Relay A" }
+
+        identity.value = "identity-b"
+        relayState.value =
+            RelayLoadState.Loaded(relay(), ownerIdentityHash = "identity-b")
+        advanceUntilIdle()
+
+        assertEquals(OfflineMessagesStatus.SUCCESS, model.state.value.status)
+        assertEquals(now - 500L, model.state.value.lastConfirmedAtMs)
+    }
+
+    @Test
+    fun `manual success remains visible when automatic retrieval is disabled`() = runTest {
+        autoRetrieveEnabled.value = false
+        val model = viewModel()
+        backgroundScope.launch { model.state.collect {} }
+        model.state.first { it.relayName == "Relay A" }
+
+        emitUpdate(
+            SyncAttemptUpdate(
+                attempt = SyncAttempt(20L, "identity-a", "relay-a", manual = true),
+                progress = SyncProgress.Idle,
+                result = SyncResult.Success(0),
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals(OfflineMessagesStatus.SUCCESS, model.state.value.status)
+    }
+
+    @Test
+    fun `scheduled terminal result overrides stale health evidence`() = runTest {
+        history.value =
+            mapOf(
+                "relay-a" to
+                    health(
+                        reason = "complete",
+                        succeeded = now - 500L,
+                        failures = 0,
+                        retryAt = 0L,
+                    ),
+            )
+        val model = viewModel()
+        backgroundScope.launch { model.state.collect {} }
+        model.state.first { it.status == OfflineMessagesStatus.SUCCESS }
+
+        emitUpdate(
+            SyncAttemptUpdate(
+                attempt = SyncAttempt(21L, "identity-a", "relay-a", manual = false),
+                progress = SyncProgress.Idle,
+                result = SyncResult.Timeout,
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals(OfflineMessagesStatus.FAILURE, model.state.value.status)
+        assertEquals(RelayFailure.TIMEOUT, model.state.value.failure)
+    }
+
+    @Test
+    fun `manual selection takes precedence over a preferred list entry`() = runTest {
+        effectivePreferredRelayHashes.value = setOf("relay-a")
+        relayState.value =
+            RelayLoadState.Loaded(relay(automatic = false), ownerIdentityHash = "identity-a")
+        val model = viewModel()
+
+        val state = model.state.first { it.relayName == "Relay A" }
+
+        assertEquals(RelaySelection.MANUAL, state.relaySelection)
     }
 }

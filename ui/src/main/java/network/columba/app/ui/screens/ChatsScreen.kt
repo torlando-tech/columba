@@ -42,7 +42,9 @@ import androidx.compose.material.icons.filled.MarkEmailUnread
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Star
@@ -77,9 +79,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
@@ -96,7 +102,9 @@ import network.columba.app.service.SyncProgress
 import network.columba.app.viewmodel.CallHistoryNavigation
 import network.columba.app.viewmodel.ChatsState
 import network.columba.app.viewmodel.InterfaceManagementState
+import network.columba.app.viewmodel.NetworkIndicatorState
 import network.columba.app.viewmodel.NetworkStatusUiState
+import network.columba.app.viewmodel.networkIndicatorState
 import network.columba.app.viewmodel.VoiceHistoryState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -323,12 +331,34 @@ fun ChatsScreen(
                     ),
                 additionalActions = {
                     if (effectiveSegment == ChatsSegment.TEXT) {
-                    IconButton(onClick = { showNetworkStatusSheet = true }) {
-                        Icon(
-                            imageVector = Icons.Default.Wifi,
-                            contentDescription = stringResource(R.string.network_status_open),
-                        )
-                    }
+                        val indicator = networkIndicatorState(networkStatusState.readiness, interfaceManagementState)
+                        val indicatorIcon =
+                            when (indicator) {
+                                NetworkIndicatorState.ONLINE -> Icons.Default.Wifi
+                                NetworkIndicatorState.LORA_ONLY ->
+                                    ImageVector.vectorResource(com.composables.icons.lucide.R.drawable.lucide_ic_antenna)
+                                NetworkIndicatorState.STARTING, NetworkIndicatorState.CONNECTING -> Icons.Default.Sync
+                                NetworkIndicatorState.UNKNOWN, NetworkIndicatorState.OFFLINE -> Icons.Default.WifiOff
+                            }
+                        val indicatorDescription =
+                            when (indicator) {
+                                NetworkIndicatorState.UNKNOWN -> stringResource(R.string.network_status_readiness_unknown)
+                                NetworkIndicatorState.STARTING -> stringResource(R.string.network_status_readiness_initializing)
+                                NetworkIndicatorState.CONNECTING -> stringResource(R.string.network_status_readiness_connecting)
+                                NetworkIndicatorState.ONLINE -> stringResource(R.string.network_status_indicator_online)
+                                NetworkIndicatorState.LORA_ONLY -> stringResource(R.string.network_status_indicator_lora_only)
+                                NetworkIndicatorState.OFFLINE -> stringResource(R.string.network_status_indicator_offline)
+                            }
+                        IconButton(onClick = { showNetworkStatusSheet = true }) {
+                            Icon(
+                                imageVector = indicatorIcon,
+                                contentDescription = stringResource(R.string.network_status_open),
+                                modifier =
+                                    Modifier.semantics {
+                                        stateDescription = indicatorDescription
+                                    },
+                            )
+                        }
                     // QR Code button
                     IconButton(onClick = { showQrBottomSheet = true }) {
                         Icon(

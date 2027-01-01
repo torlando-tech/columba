@@ -35,6 +35,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -2301,8 +2302,39 @@ class PropagationNodeManagerTest {
         }
 
     @Test
-    fun `triggerSync - emits NoRelay when no relay configured`() =
-        runTest {
+    fun `syncWithPropagationNode publishes terminal attempt evidence`() = runTest {
+        networkStatusFlow.value = NetworkStatus.READY
+        myRelayFlow.value =
+            TestFactories.createContactEntity(
+                destinationHash = testDestHash,
+                isMyRelay = true,
+            )
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns
+            Result.success(PropagationState(0xf0, "failed", 0f, 0))
+
+        manager.syncWithPropagationNode()
+        advanceUntilIdle()
+
+        val update = manager.syncAttemptUpdates.value
+        assertEquals(false, update?.attempt?.manual)
+        assertEquals("local", update?.attempt?.identity)
+        assertEquals(testDestHash, update?.attempt?.relayHash)
+        assertTrue(update?.result is SyncResult.Error)
+    }
+
+    @Test
+    fun `preferred relay hashes expose only enabled selection candidates`() = runTest {
+        val enabled = preferredNode(testDestHash, "ANY")
+        val disabled = preferredNode(testDestHash2, "ANY").copy(enabled = false)
+        every { preferredRepository.observeOrdered() } returns flowOf(listOf(enabled, disabled))
+        preferredListFlow.value = listOf(enabled)
+
+        assertEquals(setOf(testDestHash, testDestHash2), manager.preferredRelayHashes.first())
+        assertEquals(setOf(testDestHash), manager.effectivePreferredRelayHashes.first())
+    }
+
+    @Test
+    fun `triggerSync - emits NoRelay when no relay configured`() = runTest {
             // Given: No relay configured
             advanceUntilIdle()
 

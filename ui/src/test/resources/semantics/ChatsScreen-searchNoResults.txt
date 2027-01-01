@@ -49,6 +49,7 @@ Node
     |     | Focused = 'false'
     |     | Role = 'Button'
     |     | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+    |     | StateDescription = 'Network status unknown'
     |     | Actions = [OnClick, RequestFocus]
     |     | MergeDescendants = 'true'
     |     |-Node

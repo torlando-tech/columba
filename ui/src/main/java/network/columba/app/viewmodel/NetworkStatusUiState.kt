@@ -1,5 +1,6 @@
 package network.columba.app.viewmodel
 
+import network.columba.app.data.model.InterfaceType
 import network.columba.app.service.SyncProgress
 
 enum class NetworkReadiness { UNKNOWN, INITIALIZING, CONNECTING, READY, ERROR, SHUTDOWN }
@@ -35,3 +36,38 @@ data class NetworkStatusUiState(
     val failure: RelayFailure = RelayFailure.NONE,
     val coolingDown: Boolean = false,
 )
+
+enum class NetworkIndicatorState { UNKNOWN, STARTING, CONNECTING, ONLINE, LORA_ONLY, OFFLINE }
+
+/** Derive the app-bar indicator from readiness and live interface evidence. */
+fun networkIndicatorState(
+    readiness: NetworkReadiness,
+    interfaces: InterfaceManagementState,
+): NetworkIndicatorState =
+    when (readiness) {
+        NetworkReadiness.UNKNOWN -> NetworkIndicatorState.UNKNOWN
+        NetworkReadiness.INITIALIZING -> NetworkIndicatorState.STARTING
+        NetworkReadiness.CONNECTING -> NetworkIndicatorState.CONNECTING
+        NetworkReadiness.ERROR, NetworkReadiness.SHUTDOWN -> NetworkIndicatorState.OFFLINE
+        NetworkReadiness.READY -> {
+            val liveNames = interfaces.transportInterfaces.mapTo(mutableSetOf()) { it.name }
+            val onlineTypes =
+                buildSet {
+                    interfaces.transportInterfaces.filter { it.isOnline }.forEach { info ->
+                        add(InterfaceType.fromName(info.type))
+                    }
+                    interfaces.interfaces.filter { entity ->
+                        entity.enabled && entity.name !in liveNames &&
+                            interfaces.interfaceOnlineStatus[entity.name] == true
+                    }.forEach { entity ->
+                        add(InterfaceType.fromName(entity.type))
+                    }
+                }
+            when {
+                onlineTypes.isEmpty() && interfaces.isLoading -> NetworkIndicatorState.UNKNOWN
+                onlineTypes.isEmpty() -> NetworkIndicatorState.OFFLINE
+                onlineTypes.all { it == InterfaceType.RNODE } -> NetworkIndicatorState.LORA_ONLY
+                else -> NetworkIndicatorState.ONLINE
+            }
+        }
+    }

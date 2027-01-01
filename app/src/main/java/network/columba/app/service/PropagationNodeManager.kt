@@ -81,6 +81,7 @@ sealed class RelayLoadState {
     /** Relay state has been loaded from database */
     data class Loaded(
         val relay: RelayInfo?,
+        val ownerIdentityHash: String? = null,
     ) : RelayLoadState()
 }
 
@@ -152,7 +153,10 @@ class PropagationNodeManager
             contactRepository
                 .getMyRelayFlow()
                 .combine(settingsRepository.autoSelectPropagationNodeFlow) { contact, isAutoSelect ->
-                    RelayLoadState.Loaded(buildRelayInfo(contact, isAutoSelect))
+                    RelayLoadState.Loaded(
+                        relay = buildRelayInfo(contact, isAutoSelect),
+                        ownerIdentityHash = contact?.identityHash,
+                    )
                 }.stateIn(scope, SharingStarted.WhileSubscribed(5000L), RelayLoadState.Loading)
 
         /**
@@ -183,6 +187,14 @@ class PropagationNodeManager
                 .collect { emit(it) }
         }
 
+        /** Enabled candidates used by the effective relay-selection policy. */
+        val effectivePreferredRelayHashes: Flow<Set<String>> = flow {
+            preferredPropagationNodeRepository
+                .observeEnabled()
+                .map { nodes -> nodes.map { it.destinationHash }.toSet() }
+                .collect { emit(it) }
+        }
+
         private val _isSyncing = MutableStateFlow(false)
         val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
@@ -191,6 +203,11 @@ class PropagationNodeManager
 
         private val _lastSyncTimestamp = MutableStateFlow<Long?>(null)
         val lastSyncTimestamp: StateFlow<Long?> = _lastSyncTimestamp.asStateFlow()
+
+        /** The periodic scheduler's actual next deadline, never a health cooldown expiry. */
+        private val _nextScheduledRetrievalAtMs = MutableStateFlow<Long?>(null)
+        val nextScheduledRetrievalAtMs: StateFlow<Long?> = _nextScheduledRetrievalAtMs.asStateFlow()
+        private val periodicSyncGeneration = AtomicLong()
 
         // Emits results only for manually triggered syncs (not periodic syncs)
         private val _manualSyncResult = MutableSharedFlow<SyncResult>()
@@ -340,7 +357,7 @@ class PropagationNodeManager
                 ) { interval, enabled, status -> interval to (enabled && status is NetworkStatus.READY) }
                     .distinctUntilChanged()
                     .collect { (interval, ready) ->
-                        syncJob?.cancel()
+                        cancelPeriodicSync()
                         if (rnsCore.networkStatus.value !is NetworkStatus.READY) retrievalJob?.cancel()
                         if (ready) startPeriodicSync(interval)
                     }
@@ -577,7 +594,7 @@ class PropagationNodeManager
             preferredObserverJob?.cancel()
             recheckJob?.cancel()
             recheckJob = null
-            syncJob?.cancel()
+            cancelPeriodicSync()
             settingsObserverJob?.cancel()
             retrievalJob?.cancel()
             startupSelectJob?.cancel()
@@ -1286,6 +1303,8 @@ class PropagationNodeManager
          * Respects the autoRetrieveEnabled setting and uses configurable interval.
          */
         private fun startPeriodicSync(intervalSeconds: Int) {
+            val generation = periodicSyncGeneration.incrementAndGet()
+            _nextScheduledRetrievalAtMs.value = null
             syncJob = scope.launch {
                 val interval = (intervalSeconds * 1_000L).coerceAtLeast(1_000L)
                 val wakeup = WakeupGate()
@@ -1293,7 +1312,12 @@ class PropagationNodeManager
                 val due = java.util.concurrent.atomic.AtomicLong(nowMs() + 5_000L)
                 var discovery: Job? = null
                 ExpiryDeadlineWorker(timeProvider, wakeup, WALL_CLOCK_RECHECK_BOUND_MS).run(
-                    readState = { ExpiryScheduleState(due.get() - 1, nowMs()) },
+                    readState = {
+                        if (periodicSyncGeneration.get() == generation) {
+                            _nextScheduledRetrievalAtMs.value = due.get()
+                        }
+                        ExpiryScheduleState(due.get() - 1, nowMs())
+                    },
                     execute = {
                         discovery?.cancelAndJoin()
                         try {
@@ -1322,6 +1346,17 @@ class PropagationNodeManager
                     },
                 )
             }
+            syncJob?.invokeOnCompletion {
+                if (periodicSyncGeneration.get() == generation) {
+                    _nextScheduledRetrievalAtMs.value = null
+                }
+            }
+        }
+
+        private fun cancelPeriodicSync() {
+            periodicSyncGeneration.incrementAndGet()
+            _nextScheduledRetrievalAtMs.value = null
+            syncJob?.cancel()
         }
 
         private suspend fun strandedRelayHistory(): Map<String, AutomaticRelayHealth>? {
@@ -1411,7 +1446,7 @@ class PropagationNodeManager
                         SyncAttemptUpdate(
                             attempt = currentAttempt,
                             progress = finalProgress,
-                            result = if (manual) result else null,
+                            result = result,
                         )
                 }
             }

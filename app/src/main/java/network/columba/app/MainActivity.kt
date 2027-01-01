@@ -922,12 +922,17 @@ fun ColumbaNavigation(
     // is non-null, so the splash screen covers the async load and the user
     // never sees the Welcome wizard flash for a frame before the redirect.
     var startDestination by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(onboardingState.isLoading, onboardingState.hasCompletedOnboarding, needsIdentityUnlock) {
+    LaunchedEffect(
+        onboardingState.isLoading,
+        onboardingState.hasCompletedOnboarding,
+        onboardingState.verificationPending,
+        needsIdentityUnlock,
+    ) {
         if (onboardingState.isLoading || startDestination != null) return@LaunchedEffect
         startDestination =
             when {
                 onboardingState.hasCompletedOnboarding && needsIdentityUnlock -> Screen.IdentityUnlock.route
-                onboardingState.hasCompletedOnboarding -> Screen.Chats.route
+                onboardingState.hasCompletedOnboarding && !onboardingState.verificationPending -> Screen.Chats.route
                 else -> Screen.Welcome.route
             }
     }
@@ -2486,6 +2491,10 @@ fun ColumbaNavigation(
                                             type = NavType.StringType
                                             defaultValue = ""
                                         },
+                                        navArgument("fromOnboarding") {
+                                            type = NavType.BoolType
+                                            defaultValue = false
+                                        },
                                     ),
                             ) { backStackEntry ->
                                 val interfaceId = backStackEntry.arguments?.getLong("interfaceId") ?: -1L
@@ -2494,6 +2503,7 @@ fun ColumbaNavigation(
                                 val name = backStackEntry.arguments?.getString("name") ?: ""
                                 val ifacNetname = backStackEntry.arguments?.getString("ifacNetname") ?: ""
                                 val ifacNetkey = backStackEntry.arguments?.getString("ifacNetkey") ?: ""
+                                val fromOnboarding = backStackEntry.arguments?.getBoolean("fromOnboarding") == true
                                 val tcpWizardViewModel: TcpClientWizardViewModel = hiltViewModel()
                                 val tcpWizardState by tcpWizardViewModel.state.collectAsStateWithLifecycle()
                                 TcpClientWizardScreen(
@@ -2501,7 +2511,11 @@ fun ColumbaNavigation(
                                     communityServers = tcpWizardViewModel.getCommunityServers(),
                                     onNavigateBack = { navController.popBackStack() },
                                     onComplete = {
-                                        navController.completeCurrentFlow(AppDestination.TCP_CLIENT_WIZARD)
+                                        if (fromOnboarding) {
+                                            navController.popBackStack(Screen.Welcome.route, false)
+                                        } else {
+                                            navController.completeCurrentFlow(AppDestination.TCP_CLIENT_WIZARD)
+                                        }
                                     },
                                     interfaceId = if (interfaceId > 0) interfaceId else null,
                                     initialHost = host.ifEmpty { null },
@@ -2590,6 +2604,10 @@ fun ColumbaNavigation(
                                             type = NavType.IntType
                                             defaultValue = -1
                                         },
+                                        navArgument("fromOnboarding") {
+                                            type = NavType.BoolType
+                                            defaultValue = false
+                                        },
                                     ),
                             ) { backStackEntry ->
                                 val interfaceId = backStackEntry.arguments?.getLong("interfaceId") ?: -1L
@@ -2604,6 +2622,7 @@ fun ColumbaNavigation(
                                 val loraBandwidth = backStackEntry.arguments?.getInt("loraBandwidth") ?: -1
                                 val loraSf = backStackEntry.arguments?.getInt("loraSf") ?: -1
                                 val loraCr = backStackEntry.arguments?.getInt("loraCr") ?: -1
+                                val fromOnboarding = backStackEntry.arguments?.getBoolean("fromOnboarding") == true
                                 val wizardViewModel: RNodeWizardViewModel = hiltViewModel()
                                 wizardViewModel.presentation.Bind()
                                 network.columba.app.ui.screens.rnode.RNodeWizardScreen(
@@ -2621,10 +2640,10 @@ fun ColumbaNavigation(
                                     transportMode = transportMode,
                                     onNavigateBack = { navController.popBackStack() },
                                     onComplete = {
-                                        if (transportMode) {
-                                            navController.popBackStack()
-                                        } else {
-                                            navController.completeCurrentFlow(AppDestination.RNODE_WIZARD)
+                                        when {
+                                            fromOnboarding -> navController.popBackStack(Screen.Welcome.route, false)
+                                            transportMode -> navController.popBackStack()
+                                            else -> navController.completeCurrentFlow(AppDestination.RNODE_WIZARD)
                                         }
                                     },
                                     state = wizardViewModel.state.collectAsStateWithLifecycle().value,

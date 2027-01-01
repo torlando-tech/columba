@@ -37,6 +37,7 @@ internal fun OnboardingBinding(navController: NavHostController) {
     val onboardingViewModel: OnboardingViewModel = hiltViewModel()
     val identityViewModel: IdentityViewModel = hiltViewModel()
     val onboardingState by onboardingViewModel.state.collectAsStateWithLifecycle()
+    onboardingViewModel.presentation.Bind()
     val identityUiState by identityViewModel.uiState.collectAsStateWithLifecycle()
     val readyIdentity = identityUiState as? IdentityUiState.Ready
     val identityHash = readyIdentity?.identityHash
@@ -75,6 +76,27 @@ internal fun OnboardingBinding(navController: NavHostController) {
         checkingEndpoint = onboardingState.checkingEndpoint,
         connectionPrompt = onboardingState.connectionPrompt,
         onConnectionChoice = onboardingViewModel::answerConnectionPrompt,
+        tcpEndpoint = onboardingState.tcpEndpoint,
+        interfacesReadOnly = onboardingState.interfacesReadOnly,
+        verification = onboardingState.verification,
+        onConfigureRNode = {
+            onboardingViewModel.editConnections()
+            navController.navigate("rnode_wizard?fromOnboarding=true")
+        },
+        onConfigureTcp = {
+            onboardingViewModel.editConnections()
+            val interfaceId = onboardingState.tcpInterfaceId
+            val route =
+                if (interfaceId == null) {
+                    "tcp_client_wizard?fromOnboarding=true"
+                } else {
+                    "tcp_client_wizard?interfaceId=$interfaceId&fromOnboarding=true"
+                }
+            navController.navigate(route)
+        },
+        onRetryVerification = onboardingViewModel::retryConnectionVerification,
+        onEditConnections = onboardingViewModel::editConnections,
+        onAnnounce = onboardingViewModel::announceNow,
         displayName = onboardingState.displayName,
         selectedInterfaces = onboardingState.selectedInterfaces,
         blePermissionsGranted = onboardingState.blePermissionsGranted,
@@ -134,6 +156,7 @@ internal fun OnboardingBinding(navController: NavHostController) {
             onboardingViewModel.checkBatteryOptimizationStatus(context)
             onboardingViewModel.checkNotificationPermissionStatus(context)
             onboardingViewModel.checkBlePermissionsStatus(context)
+            onboardingViewModel.refreshInterfaceChoices()
         },
         onCurrentPageChange = { page ->
             onboardingViewModel.setCurrentPage(page)
@@ -154,12 +177,14 @@ internal fun OnboardingBinding(navController: NavHostController) {
             }
         },
         onCrashReportingToggle = onboardingViewModel::setCrashReportingEnabled,
-        onStartMessaging = { hasLoRaSelected ->
-            onboardingViewModel.completeOnboarding {
-                onboardingViewModel.completed.trySend(hasLoRaSelected)
+        onStartMessaging = {
+            onboardingViewModel.completeOnboarding { }
+        },
+        onOnboardingComplete = {
+            onboardingViewModel.finishOnboarding {
+                handleOnboardingComplete(false)
             }
         },
-        onOnboardingComplete = handleOnboardingComplete,
         onImportData = {
             navController.navigate("migration")
         },

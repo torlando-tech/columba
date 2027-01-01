@@ -27,6 +27,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -52,7 +53,13 @@ fun ConnectivityPage(
     onBack: () -> Unit,
     onContinue: () -> Unit,
     modifier: Modifier = Modifier,
+    tcpEndpoint: String? = null,
+    interfacesReadOnly: Boolean = false,
+    isSaving: Boolean = false,
+    onConfigureRNode: () -> Unit = {},
+    onConfigureTcp: () -> Unit = {},
 ) {
+    val controlsEnabled = !interfacesReadOnly && !isSaving
     Column(
         modifier =
             modifier
@@ -100,6 +107,7 @@ fun ConnectivityPage(
             isSelected = selectedInterfaces.contains(OnboardingInterfaceType.AUTO),
             onClick = { onInterfaceToggle(OnboardingInterfaceType.AUTO) },
             icon = Icons.Default.Wifi,
+            enabled = controlsEnabled,
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -116,6 +124,7 @@ fun ConnectivityPage(
                     else -> null
                 },
             statusIsError = blePermissionsDenied,
+            enabled = controlsEnabled,
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -127,12 +136,12 @@ fun ConnectivityPage(
             icon = Icons.Default.Language,
             statusText =
                 if (OnboardingInterfaceType.TCP in selectedInterfaces) {
-                    TcpCommunityServers.servers.firstOrNull()?.let {
-                        stringResource(R.string.onboarding_server_choice, "${it.host}:${it.port}")
-                    }
+                    val endpoint = tcpEndpoint ?: TcpCommunityServers.servers.firstOrNull()?.let { "${it.host}:${it.port}" }
+                    endpoint?.let { stringResource(R.string.onboarding_server_choice, it) }
                 } else {
                     null
                 },
+            enabled = controlsEnabled,
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -142,13 +151,32 @@ fun ConnectivityPage(
             isSelected = selectedInterfaces.contains(OnboardingInterfaceType.RNODE),
             onClick = { onInterfaceToggle(OnboardingInterfaceType.RNODE) },
             icon = Icons.Default.Router,
+            enabled = controlsEnabled,
         )
+
+        if (controlsEnabled && OnboardingInterfaceType.RNODE in selectedInterfaces) {
+            TextButton(onClick = onConfigureRNode) {
+                Text(stringResource(R.string.onboarding_setup_rnode))
+            }
+        }
+        if (controlsEnabled && OnboardingInterfaceType.TCP in selectedInterfaces) {
+            TextButton(onClick = onConfigureTcp) {
+                Text(stringResource(R.string.onboarding_setup_tcp))
+            }
+        }
 
         Spacer(modifier = Modifier.height(16.dp))
 
         // Helper text
         Text(
-            text = stringResource(R.string.onboarding_connect_helper),
+            text =
+                stringResource(
+                    if (interfacesReadOnly) {
+                        R.string.onboarding_shared_client_read_only
+                    } else {
+                        R.string.onboarding_connect_helper
+                    },
+                ),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -163,6 +191,7 @@ fun ConnectivityPage(
         ) {
             FilledTonalButton(
                 onClick = onBack,
+                enabled = !isSaving,
                 modifier =
                     Modifier
                         .weight(1f)
@@ -174,6 +203,7 @@ fun ConnectivityPage(
 
             Button(
                 onClick = onContinue,
+                enabled = !isSaving,
                 modifier =
                     Modifier
                         .weight(1f)

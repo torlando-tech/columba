@@ -26,6 +26,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,7 +40,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import network.columba.app.ui.R
+import network.columba.app.ui.screens.onboarding.OnboardingConnectionStatus
 import network.columba.app.ui.screens.onboarding.OnboardingInterfaceType
+import network.columba.app.ui.screens.onboarding.OnboardingRetrievalStatus
+import network.columba.app.ui.screens.onboarding.OnboardingVerificationStatus
 
 /**
  * Complete page - shows summary and starts messaging.
@@ -54,6 +58,11 @@ fun CompletePage(
     onStartMessaging: () -> Unit,
     modifier: Modifier = Modifier,
     checkingEndpoint: String? = null,
+    verification: OnboardingVerificationStatus? = null,
+    onFinishOnboarding: () -> Unit = {},
+    onEditConnections: () -> Unit = {},
+    onRetryVerification: () -> Unit = {},
+    onAnnounce: () -> Unit = {},
     @Suppress("UnusedParameter")
     identityHash: String? = null,
     @Suppress("UnusedParameter")
@@ -166,6 +175,15 @@ fun CompletePage(
 
         Spacer(modifier = Modifier.height(24.dp))
 
+        verification?.let {
+            VerificationCard(
+                verification = it,
+                showAnnounce = OnboardingInterfaceType.AUTO in selectedInterfaces,
+                onAnnounce = onAnnounce,
+            )
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+
         // Show QR Code button
         FilledTonalButton(
             onClick = { showQrDialog = true },
@@ -203,9 +221,18 @@ fun CompletePage(
             Spacer(modifier = Modifier.height(12.dp))
         }
 
-        // Start messaging button (or Configure LoRa Radio if LoRa is selected)
+        val showRetry =
+            verification?.let {
+                it.warning != null ||
+                    it.serviceReady == false ||
+                    it.interfaces.any { status ->
+                        status.status == OnboardingConnectionStatus.ERROR ||
+                            status.status == OnboardingConnectionStatus.UNAVAILABLE
+                    }
+            } == true
+
         Button(
-            onClick = onStartMessaging,
+            onClick = if (verification?.configured == true) onFinishOnboarding else onStartMessaging,
             modifier =
                 Modifier
                     .fillMaxWidth()
@@ -222,13 +249,28 @@ fun CompletePage(
             } else {
                 Text(
                     text =
-                        if (hasLoRaSelected) {
-                            stringResource(R.string.onboarding_complete_configure_lora)
-                        } else {
-                            stringResource(R.string.onboarding_complete_start_messaging)
+                        when {
+                            verification?.configured == true -> stringResource(R.string.onboarding_go_to_chats)
+                            verification != null -> stringResource(R.string.onboarding_check_connections)
+                            hasLoRaSelected -> stringResource(R.string.onboarding_complete_configure_lora)
+                            else -> stringResource(R.string.onboarding_complete_start_messaging)
                         },
                     style = MaterialTheme.typography.titleMedium,
                 )
+            }
+        }
+
+        if (verification != null) {
+            TextButton(onClick = onEditConnections, enabled = !isSaving) {
+                Text(stringResource(R.string.onboarding_change_connections))
+            }
+            TextButton(onClick = onFinishOnboarding, enabled = !isSaving) {
+                Text(stringResource(R.string.onboarding_continue_offline))
+            }
+        }
+        if (showRetry && !isSaving) {
+            TextButton(onClick = onRetryVerification) {
+                Text(stringResource(R.string.onboarding_retry_connection))
             }
         }
 
@@ -238,6 +280,138 @@ fun CompletePage(
     // QR Code Dialog
     if (showQrDialog && qrCodeData != null) {
         identityQrDialog { showQrDialog = false }
+    }
+}
+
+@Composable
+private fun VerificationCard(
+    verification: OnboardingVerificationStatus,
+    showAnnounce: Boolean,
+    onAnnounce: () -> Unit,
+) {
+    val context = LocalContext.current
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.onboarding_verification_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            VerificationRow(
+                label = stringResource(R.string.onboarding_service),
+                value =
+                    when (verification.serviceReady) {
+                        true -> stringResource(R.string.onboarding_service_ready)
+                        false -> stringResource(R.string.onboarding_service_not_ready)
+                        null -> stringResource(R.string.onboarding_service_unknown)
+                    },
+            )
+            verification.interfaces.forEach { interfaceStatus ->
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                VerificationRow(
+                    label = interfaceStatus.name,
+                    value = connectionStatusText(interfaceStatus.status),
+                )
+                interfaceStatus.endpoint?.let {
+                    Text(text = it, style = MaterialTheme.typography.bodySmall)
+                }
+                if (interfaceStatus.hardwareAttached == true) {
+                    Text(
+                        text = stringResource(R.string.onboarding_hardware_attached),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (interfaceStatus.peerObserved) {
+                    Text(
+                        text = stringResource(R.string.onboarding_peer_observed),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+            VerificationRow(
+                label = stringResource(R.string.onboarding_peers),
+                value =
+                    stringResource(
+                        if (verification.peerObserved) {
+                            R.string.onboarding_peer_observed
+                        } else {
+                            R.string.onboarding_no_peers_yet
+                        },
+                    ),
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+            VerificationRow(
+                label = stringResource(R.string.onboarding_offline_messages),
+                value = retrievalStatusText(verification.retrieval),
+            )
+            if (showAnnounce && verification.serviceReady == true) {
+                Text(
+                    text = stringResource(R.string.onboarding_same_network_guidance),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                TextButton(onClick = onAnnounce) {
+                    Text(stringResource(R.string.onboarding_announce))
+                }
+            }
+            verification.warning?.let {
+                Text(
+                    text = it.resolve(context),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun connectionStatusText(status: OnboardingConnectionStatus): String =
+    stringResource(
+        when (status) {
+            OnboardingConnectionStatus.UNKNOWN -> R.string.onboarding_status_unknown
+            OnboardingConnectionStatus.WAITING -> R.string.onboarding_status_waiting
+            OnboardingConnectionStatus.LISTENING -> R.string.onboarding_status_listening
+            OnboardingConnectionStatus.CONNECTED -> R.string.onboarding_status_connected
+            OnboardingConnectionStatus.UNAVAILABLE -> R.string.onboarding_status_unavailable
+            OnboardingConnectionStatus.ERROR -> R.string.onboarding_status_error
+        },
+    )
+
+@Composable
+private fun retrievalStatusText(status: OnboardingRetrievalStatus): String =
+    stringResource(
+        when (status) {
+            OnboardingRetrievalStatus.UNKNOWN -> R.string.onboarding_offline_unknown
+            OnboardingRetrievalStatus.CHECKING -> R.string.onboarding_offline_checking
+            OnboardingRetrievalStatus.VERIFIED -> R.string.onboarding_offline_verified
+            OnboardingRetrievalStatus.UNAVAILABLE -> R.string.onboarding_offline_unavailable
+        },
+    )
+
+@Composable
+private fun VerificationRow(
+    label: String,
+    value: String,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }
 

@@ -110,6 +110,9 @@ class OnboardingViewModelPermissionsTest {
             mockCrashReportManager,
             mockNotificationHelper,
             mockk(),
+            mockk<network.columba.app.rns.api.RnsCore>(),
+            mockk<network.columba.app.rns.api.RnsLxmf>(),
+            androidx.lifecycle.SavedStateHandle(),
         )
 
     private fun stubBlePermissionsAllGranted() {

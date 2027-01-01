@@ -61,6 +61,16 @@ class ChatPromptViewModelTest {
     fun reset() = Dispatchers.resetMain()
 
     @Test
+    fun existingGrantRecordsLocalHistoryWithoutDismissingTheOffer() =
+        runTest {
+            val job = model.recordExistingGrant()
+            job.join()
+            assertFalse(job.isCancelled)
+            coVerify { settings.markNotificationPermissionRequested() }
+            coVerify(exactly = 0) { settings.dismissReplyOffer() }
+        }
+
+    @Test
     fun requiresSetupAndOutboundHistoryForCurrentIdentity() =
         runTest {
             options.value = prefs.copy(completed = false)

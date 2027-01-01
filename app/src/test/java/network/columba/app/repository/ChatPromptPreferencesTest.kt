@@ -39,13 +39,33 @@ class ChatPromptPreferencesTest {
         }
 
     private val store = newStore()
+    private val devicePermissions = newStore()
 
-    private fun reopen(store: DataStore<Preferences> = this.store): SettingsRepository {
+    private fun reopen(
+        store: DataStore<Preferences> = this.store,
+        device: DataStore<Preferences> = devicePermissions,
+    ): SettingsRepository {
         val themes = mockk<CustomThemeRepository>()
         every { themes.getAllThemes() } returns flowOf(emptyList())
         every { themes.getThemeByIdFlow(any()) } returns flowOf(null)
-        return SettingsRepository(ApplicationProvider.getApplicationContext(), themes, store)
+        return SettingsRepository(ApplicationProvider.getApplicationContext(), themes, store, device)
     }
+
+    @Test
+    fun upgradeKeepsPriorDenialButTransferringSettingsDoesNot() =
+        runTest {
+            val key = booleanPreferencesKey("has_requested_notification_permission")
+            store.edit { it[key] = true }
+            assertTrue(reopen().hasRequestedNotificationPermissionFlow.first())
+            assertFalse(store.data.value.contains(key))
+            assertFalse(reopen().chatPromptPreferences("a").first().offerReplies)
+
+            val restored = reopen(device = newStore())
+            assertTrue(restored.chatPromptPreferences("a").first().offerReplies)
+            restored.markNotificationPermissionRequested()
+            restored.importAllPreferences(listOf(PreferenceEntry(key.name, "boolean", "false")))
+            assertTrue(restored.hasRequestedNotificationPermissionFlow.first())
+        }
 
     @Test
     fun freshInstallAndSkipKeepBothNotificationPathsPrivate() =

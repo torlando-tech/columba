@@ -88,6 +88,15 @@ class ChatPromptViewModel
                 false
             }
 
+        internal fun recordExistingGrant() =
+            viewModelScope.launch {
+                try {
+                    settings.markNotificationPermissionRequested()
+                } catch (_: IOException) {
+                    // Recheck the device grant on the next visit.
+                }
+            }
+
         internal fun dismiss(
             prompt: ChatPrompt,
             hash: String,

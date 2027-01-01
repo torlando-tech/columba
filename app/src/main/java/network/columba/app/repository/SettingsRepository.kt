@@ -23,11 +23,13 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import network.columba.app.ui.model.ImageCompressionPreset
 import network.columba.app.data.model.MapStylePreference
 import network.columba.app.data.model.NotificationPrivacyLevel
@@ -51,6 +53,12 @@ import javax.inject.Singleton
  * on the latter instead of reverting to their revealing default.
  */
 private val SETTINGS_CORRUPTION_RECOVERED = booleanPreferencesKey("settings_corruption_recovered")
+
+// Excluded from both cloud backup and device transfers in backup_rules and backup_descriptor.
+private val Context.permissionHistory: DataStore<Preferences> by preferencesDataStore(
+    name = "device_permissions",
+    corruptionHandler = ReplaceFileCorruptionHandler { mutablePreferencesOf() },
+)
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "settings",
@@ -101,6 +109,7 @@ class SettingsRepository
         private val context: Context,
         private val customThemeRepository: CustomThemeRepository,
         private val settingsStore: DataStore<Preferences>,
+        private val devicePermissions: DataStore<Preferences> = context.permissionHistory,
     ) {
         @Inject
         constructor(
@@ -673,25 +682,25 @@ class SettingsRepository
          * Defaults to false if not set.
          */
         val hasRequestedNotificationPermissionFlow: Flow<Boolean> =
-            context.dataStore.data
-                .map { preferences ->
-                    preferences[PreferencesKeys.HAS_REQUESTED_NOTIFICATION_PERMISSION] ?: false
-                }.distinctUntilChanged()
+            devicePermissions.data
+                .onStart {
+                    // Keep a prior denial on upgrade. Copy before removing so interruption is safe.
+                    val key = PreferencesKeys.HAS_REQUESTED_NOTIFICATION_PERMISSION
+                    if (settingsStore.data.first()[key] == true) {
+                        markNotificationPermissionRequested()
+                        settingsStore.edit { it.remove(key) }
+                    }
+                }.map { it[PreferencesKeys.HAS_REQUESTED_NOTIFICATION_PERMISSION] == true }
+                .distinctUntilChanged()
 
-        /**
-         * Mark that we've requested notification permission from the user.
-         * This prevents us from asking again on subsequent app launches.
-         */
         suspend fun markNotificationPermissionRequested() {
-            context.dataStore.edit { preferences ->
-                preferences[PreferencesKeys.HAS_REQUESTED_NOTIFICATION_PERMISSION] = true
-            }
+            devicePermissions.edit { it[PreferencesKeys.HAS_REQUESTED_NOTIFICATION_PERMISSION] = true }
         }
 
         private fun backupHandledKey(hash: String) = booleanPreferencesKey("identity_backup_handled_$hash")
 
         internal fun chatPromptPreferences(hash: String): Flow<ChatPromptPreferences> =
-            settingsStore.data.map { prefs ->
+            combine(settingsStore.data, hasRequestedNotificationPermissionFlow) { prefs, requested ->
                 ChatPromptPreferences(
                     completed = prefs[PreferencesKeys.HAS_COMPLETED_ONBOARDING] == true,
                     privacy = messagePrivacy(prefs),
@@ -699,7 +708,7 @@ class SettingsRepository
                         prefs[PreferencesKeys.NOTIFICATIONS_ENABLED] != false &&
                             (prefs[PreferencesKeys.NOTIFICATION_RECEIVED_MESSAGE] != false ||
                                 prefs[PreferencesKeys.NOTIFICATION_RECEIVED_MESSAGE_FAVORITE] != false) &&
-                            prefs[PreferencesKeys.HAS_REQUESTED_NOTIFICATION_PERMISSION] != true &&
+                            !requested &&
                             prefs[PreferencesKeys.REPLY_OFFER_DISMISSED] != true,
                     offerBattery = prefs[PreferencesKeys.BATTERY_OFFER_DISMISSED] != true,
                     offerBackup = prefs[backupHandledKey(hash)] != true,
@@ -2854,8 +2863,8 @@ class SettingsRepository
             val entries = mutableListOf<network.columba.app.migration.PreferenceEntry>()
 
             preferences.asMap().forEach { (key, value) ->
-                // Permission request history belongs to this install, not to a backup.
-                if (key.name == PreferencesKeys.HAS_REQUESTED_NOTIFICATION_PERMISSION.name) return@forEach
+                // Runtime permission history belongs to the device, unlike a deliberate dismissal.
+                if (key == PreferencesKeys.HAS_REQUESTED_NOTIFICATION_PERMISSION) return@forEach
                 val (type, stringValue) =
                     when (value) {
                         is Boolean -> "boolean" to value.toString()
@@ -2886,7 +2895,7 @@ class SettingsRepository
         suspend fun importAllPreferences(entries: List<network.columba.app.migration.PreferenceEntry>) {
             context.dataStore.edit { prefs ->
                 entries.forEach { entry ->
-                    // Older bundles may contain this key; never restore it onto another install.
+                    // Older exports included this key. Preserve the receiving installation’s history.
                     if (entry.key == PreferencesKeys.HAS_REQUESTED_NOTIFICATION_PERMISSION.name) return@forEach
                     try {
                         when (entry.type) {

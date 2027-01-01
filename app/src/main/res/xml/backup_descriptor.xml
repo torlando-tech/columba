@@ -14,4 +14,5 @@
     <include domain="sharedpref" path="." />
     <include domain="file" path="." />
     <exclude domain="file" path="reticulum/" />
+    <exclude domain="file" path="datastore/device_permissions.preferences_pb" />
 </full-backup-content>

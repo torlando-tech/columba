@@ -77,7 +77,7 @@ internal fun rememberChatPrompt(
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         if (!missing && current.preferences.offerReplies && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             // An existing grant may later be revoked. Leave re-enabling it to Settings.
-            model.dismiss(ChatPrompt.REPLIES, current.hash)
+            model.recordExistingGrant()
         }
         selected = current.select(missing, BatteryOptimizationManager.shouldPromptForExemption(context))
         onPauseOrDispose {}

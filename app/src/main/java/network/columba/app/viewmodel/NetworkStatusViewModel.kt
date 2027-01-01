@@ -211,7 +211,21 @@ class NetworkStatusViewModel @Inject constructor(
                 val attemptGenerations =
                     updatedAttemptGenerations(state, attempt, matches, previousGeneration)
                 if (!accepted) {
-                    state.copy(attemptGenerations = attemptGenerations)
+                    // Fallback reuses the attempt id with a new relay hash. A rejected
+                    // candidate update must still end the previous relay's active progress.
+                    val candidateChanged =
+                        attempt.id == state.latestAttemptId &&
+                            !matches &&
+                            state.projection.progress.isActive()
+                    state.copy(
+                        projection =
+                            if (candidateChanged) {
+                                state.projection.copy(progress = SyncProgress.Idle, result = null)
+                            } else {
+                                state.projection
+                            },
+                        attemptGenerations = attemptGenerations,
+                    )
                 } else {
                     val active = event.value.progress.isActive()
                     state.copy(
@@ -327,15 +341,17 @@ class NetworkStatusViewModel @Inject constructor(
         checking: Boolean,
     ): RelayOutcome {
         val useHealthResult = attemptResult == null || attemptResult is SyncResult.NoRelay
+        val resultFailure = attemptFailure(attemptResult)
         val failure =
             if (useHealthResult) {
                 health?.let { relayFailure(it.reason) } ?: RelayFailure.NONE
             } else {
-                attemptFailure(attemptResult) ?: RelayFailure.NONE
+                resultFailure ?: RelayFailure.NONE
             }
         val nextCheckAtMs =
             if (checking) null else schedulerNextCheck(scheduledAtMs, autoRetrieveEnabled, now)
-        val preserveCooldown = attemptResult !is SyncResult.Success
+        val preserveCooldown =
+            attemptResult !is SyncResult.Success && resultFailure != RelayFailure.ACCESS_DENIED
         return RelayOutcome(
             failure = failure,
             nextCheckAtMs = nextCheckAtMs,

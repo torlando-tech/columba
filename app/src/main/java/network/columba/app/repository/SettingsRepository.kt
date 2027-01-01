@@ -23,6 +23,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -691,7 +692,13 @@ class SettingsRepository
                         settingsStore.edit { it.remove(key) }
                     }
                 }.map { it[PreferencesKeys.HAS_REQUESTED_NOTIFICATION_PERMISSION] == true }
-                .distinctUntilChanged()
+                .catch { error ->
+                    if (error !is java.io.IOException) throw error
+                    // Do not re-prompt if history is unavailable. A failed copy leaves the
+                    // original key intact so a later collection can retry the migration.
+                    Log.w("SettingsRepository", "Unable to load notification permission history", error)
+                    emit(true)
+                }.distinctUntilChanged()
 
         suspend fun markNotificationPermissionRequested() {
             devicePermissions.edit { it[PreferencesKeys.HAS_REQUESTED_NOTIFICATION_PERMISSION] = true }

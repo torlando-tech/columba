@@ -39,7 +39,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.withResumed
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -97,8 +97,8 @@ internal fun rememberChatPrompt(
             scope.launch {
                 if (!model.prepareAlerts(current.hash, level)) {
                     Toast.makeText(context, R.string.chat_alerts_failed, Toast.LENGTH_LONG).show()
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && lifecycle.currentState == Lifecycle.State.RESUMED) {
-                    launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    lifecycle.withResumed { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }
                 }
             }
         }

@@ -52,6 +52,24 @@ class ChatPromptPreferencesTest {
     }
 
     @Test
+    fun failedHistoryCopyPreservesPriorDenialAndRetriesOnReopen() =
+        runTest {
+            val key = booleanPreferencesKey("has_requested_notification_permission")
+            store.edit { it[key] = true }
+            val fullDevice =
+                object : DataStore<Preferences> by devicePermissions {
+                    override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences =
+                        throw java.io.IOException("Storage full")
+                }
+            val repository = reopen(device = fullDevice)
+            assertTrue(repository.hasRequestedNotificationPermissionFlow.first())
+            assertFalse(repository.chatPromptPreferences("a").first().offerReplies)
+            assertEquals(true, store.data.value[key])
+            assertTrue(reopen().hasRequestedNotificationPermissionFlow.first())
+            assertFalse(store.data.value.contains(key))
+        }
+
+    @Test
     fun upgradeKeepsPriorDenialButTransferringSettingsDoesNot() =
         runTest {
             val key = booleanPreferencesKey("has_requested_notification_permission")

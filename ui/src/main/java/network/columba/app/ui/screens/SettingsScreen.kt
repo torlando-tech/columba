@@ -53,6 +53,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.PermissionChecker
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.withResumed
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.SharedFlow
@@ -268,15 +269,15 @@ fun SettingsScreen(
         // Closing the dialog drops the permission request. The ViewModel still finishes the save.
         LaunchedEffect(pending) {
             val save = pending ?: return@LaunchedEffect
-            val saved = save.await()
-            if (!showAlertDisclosure) return@LaunchedEffect
-            pending = null
-            if (saved) {
-                showAlertDisclosure = false
-                if (lifecycleOwner.lifecycle.currentState == Lifecycle.State.RESUMED) {
-                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            if (save.await()) {
+                lifecycleOwner.lifecycle.withResumed {
+                    if (showAlertDisclosure) {
+                        showAlertDisclosure = false
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
                 }
             } else {
+                pending = null
                 failed = true
             }
         }

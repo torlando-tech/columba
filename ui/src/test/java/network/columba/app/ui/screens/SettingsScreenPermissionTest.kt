@@ -248,6 +248,28 @@ class SettingsScreenPermissionTest {
     }
 
     @Test
+    fun confirmedRequestWaitsForResumeWhenSaveFinishesInBackground() {
+        setNotificationPermission(granted = false)
+        val harness = settingsHarness(notificationsEnabled = false)
+        val save = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        harness.pendingPrivacySave = save
+        harness.show()
+        tapMasterSwitch()
+        confirmDisclosure()
+        val activity = shadowOf(composeRule.activity)
+        val scenario = composeRule.activityRule.scenario
+        scenario.moveToState(Lifecycle.State.CREATED)
+        composeRule.runOnUiThread { save.complete(true) }
+        assertNull(activity.nextStartedActivityForResult)
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        composeRule.waitForIdle()
+        val started = activity.nextStartedActivityForResult
+        assertNotNull(started)
+        assertPermissionRequestIntent(started.intent, "Resume should continue the confirmed request")
+        assertNull(activity.nextStartedActivityForResult)
+    }
+
+    @Test
     fun cancellingPendingSaveSuppressesPermissionRequest() {
         setNotificationPermission(granted = false)
         val harness = settingsHarness(notificationsEnabled = false)

@@ -858,6 +858,11 @@ class SettingsRepository
             }
         }
 
+        /** A failed first opt-in is not a decision to decline future offers. */
+        internal suspend fun clearFailedReportingGrant() {
+            context.dataStore.edit { it.remove(PreferencesKeys.CRASH_REPORTING_CONSENT) }
+        }
+
         /**
          * Flow tracking whether the one-time crash-reporting opt-in prompt has been shown.
          * Defaults to false.
@@ -2901,6 +2906,9 @@ class SettingsRepository
          */
         suspend fun importAllPreferences(entries: List<network.columba.app.migration.PreferenceEntry>) {
             context.dataStore.edit { prefs ->
+                // A legacy backup can include setup completion without a privacy choice.
+                // Freeze the receiving level before importing that flag. An explicit level still wins.
+                preserveMessagePrivacy(prefs)
                 entries.forEach { entry ->
                     // Older exports included this key. Preserve the receiving installation’s history.
                     if (entry.key == PreferencesKeys.HAS_REQUESTED_NOTIFICATION_PERMISSION.name) return@forEach

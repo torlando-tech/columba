@@ -86,6 +86,28 @@ class ChatPromptPreferencesTest {
         }
 
     @Test
+    fun legacyBackupCannotEnablePreviewsBeforeOrAfterSetupCompletion() =
+        runTest {
+            val repository = reopen()
+            val completed = PreferenceEntry("has_completed_onboarding", "boolean", "true")
+            repository.importAllPreferences(listOf(completed))
+            val mirror =
+                ApplicationProvider
+                    .getApplicationContext<Context>()
+                    .getSharedPreferences(MessageNotificationBridge.CROSS_PROCESS_PREFS_NAME, Context.MODE_PRIVATE)
+            assertFalse(mirror.getBoolean(MessageNotificationBridge.KEY_REVEAL_PREVIEW, true))
+            assertFalse(mirror.getBoolean(MessageNotificationBridge.KEY_REVEAL_SENDER, true))
+            assertEquals(NotificationPrivacyLevel.NONE, repository.notificationPrivacyLevelFlow.first())
+            repository.markOnboardingCompleted()
+            assertEquals(NotificationPrivacyLevel.NONE, reopen().notificationPrivacyLevelFlow.first())
+
+            repository.importAllPreferences(listOf(completed, PreferenceEntry("notification_privacy_level", "string", "NAME_ONLY")))
+            assertEquals(NotificationPrivacyLevel.NAME_ONLY, reopen().notificationPrivacyLevelFlow.first())
+            assertTrue(mirror.getBoolean(MessageNotificationBridge.KEY_REVEAL_SENDER, false))
+            assertFalse(mirror.getBoolean(MessageNotificationBridge.KEY_REVEAL_PREVIEW, true))
+        }
+
+    @Test
     fun freshInstallAndSkipKeepBothNotificationPathsPrivate() =
         runTest {
             val repository = reopen()

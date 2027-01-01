@@ -64,6 +64,7 @@ internal fun ChatsBinding(
     val pendingSharedText by sharedTextViewModel.sharedText.collectAsStateWithLifecycle()
     val pendingSharedImages by sharedImageViewModel.sharedImages.collectAsStateWithLifecycle()
 
+    val choosingShareTarget = pendingSharedText != null || pendingSharedImages != null
     ChatsScreen(
         onChatClick = { destinationHash, peerName ->
             val encodedHash = Uri.encode(destinationHash)
@@ -114,6 +115,11 @@ internal fun ChatsBinding(
             navController.navigate("new_message")
         },
         showFirstChatPanel = firstChatIdentity != null,
+        firstUseCard = if (!voiceOnly && selectedSegment == network.columba.app.viewmodel.ChatsSegment.TEXT && !choosingShareTarget) {
+            rememberChatPrompt { navController.navigate("identity_manager") }
+        } else {
+            null
+        },
         onFirstChatPanelAction = {
             firstChatIdentity?.let { hash ->
                 chatsViewModel.dismissFirstChatPanel(hash)

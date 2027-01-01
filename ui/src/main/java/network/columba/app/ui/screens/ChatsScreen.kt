@@ -153,6 +153,7 @@ fun ChatsScreen(
     // identity's first-use Text state after loading. Any panel action marks
     // the panel used so it never replays after chats are deleted.
     showFirstChatPanel: Boolean = false,
+    firstUseCard: (@Composable () -> Unit)? = null,
     onFirstChatPanelAction: () -> Unit = {},
     onExploreNetwork: () -> Unit = {},
     // Dedicated phone-tab mode: renders the Voice view directly, without the
@@ -546,7 +547,16 @@ fun ChatsScreen(
                         ),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    val browsing = !isSearching && searchQuery.isBlank()
                     items(chatsState.conversations, key = { it.peerHash }) { conversation ->
+                        // Keep the first key stable when first-use evidence arrives after the list.
+                        // Otherwise LazyColumn anchors to the old row and hides the card above it.
+                        if (firstUseCard != null && browsing &&
+                            conversation.peerHash == chatsState.conversations.first().peerHash
+                        ) {
+                            firstUseCard()
+                            Spacer(Modifier.height(12.dp))
+                        }
                         // Per-card state for context menu
                         val hapticFeedback = LocalHapticFeedback.current
                         var showMenu by remember { mutableStateOf(false) }

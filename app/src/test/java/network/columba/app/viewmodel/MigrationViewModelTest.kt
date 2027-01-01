@@ -101,6 +101,7 @@ class MigrationViewModelTest {
         Dispatchers.setMain(testDispatcher)
 
         migrationExporter = mockk()
+        coEvery { migrationExporter.recordSavedBackup(any()) } just Runs
         migrationImporter = mockk()
         interfaceConfigManager = mockk()
         identityKeyProvider = mockk()
@@ -542,6 +543,7 @@ class MigrationViewModelTest {
             // Then
             viewModel.uiState.test {
                 assertEquals(MigrationUiState.ExportSaved, awaitItem())
+                coVerify(exactly = 1) { migrationExporter.recordSavedBackup(any()) }
             }
         }
 

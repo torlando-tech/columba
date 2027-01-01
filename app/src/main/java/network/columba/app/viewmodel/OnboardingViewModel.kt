@@ -48,7 +48,6 @@ import network.columba.app.ui.screens.onboarding.OnboardingInterfaceType
 import network.columba.app.ui.screens.onboarding.OnboardingRetrievalStatus
 import network.columba.app.ui.screens.onboarding.OnboardingState
 import network.columba.app.util.BatteryOptimizationManager
-import network.columba.app.util.CrashReportManager
 import network.columba.app.util.getBlePermissions
 import org.json.JSONArray
 import javax.inject.Inject
@@ -68,7 +67,6 @@ class OnboardingViewModel
         private val identityRepository: IdentityRepository,
         private val interfaceRepository: InterfaceRepository,
         private val interfaceConfigManager: InterfaceConfigManager,
-        private val crashReportManager: CrashReportManager,
         private val notificationHelper: NotificationHelper,
         private val transportAdmin: RnsTransportAdmin,
         private val rnsCore: RnsCore,
@@ -90,7 +88,6 @@ class OnboardingViewModel
             private const val STATE_PENDING = "onboarding_verification_pending"
             private const val STATE_CONFIGURED = "onboarding_verification_configured"
             private const val STATE_NOTIFICATION_PRIVACY = "onboarding_notification_privacy"
-            private const val STATE_CRASH_REPORTING = "onboarding_crash_reporting"
             private const val STATE_ATTEMPTED_HOSTS = "onboarding_tcp_attempted_hosts"
             private const val STATE_CREATED_TCP_ID = "onboarding_created_tcp_id"
             private const val STATE_CREATED_TCP_CONFIG = "onboarding_created_tcp_config"
@@ -155,12 +152,8 @@ class OnboardingViewModel
          */
         private var blePermissionsEverGranted = false
 
-        /**
-         * False when the stored message privacy level could not be read, so onboarding
-         * exits must not overwrite it with the in-memory default (which reveals text).
-         * Set by a successful read or by an explicit user selection.
-         */
-        private var privacyLevelLoaded = false
+        // Only replay an explicit choice restored from an older setup session.
+        private var hasPendingPrivacyChoice = false
 
         init {
             restoreProgress()
@@ -180,9 +173,6 @@ class OnboardingViewModel
                     currentPage = savedStateHandle.get<Int>(STATE_PAGE) ?: _state.value.currentPage,
                     displayName = savedStateHandle.get<String>(STATE_NAME) ?: _state.value.displayName,
                     notificationPrivacyLevel = savedPrivacy ?: _state.value.notificationPrivacyLevel,
-                    crashReportingEnabled =
-                        savedStateHandle.get<Boolean>(STATE_CRASH_REPORTING)
-                            ?: _state.value.crashReportingEnabled,
                     verificationPending = savedStateHandle.get<Boolean>(STATE_PENDING) ?: false,
                     verification =
                         _state.value.verification.copy(
@@ -481,7 +471,7 @@ class OnboardingViewModel
                             hasCompletedOnboarding = hasCompleted,
                             notificationPrivacyLevel = savedPrivacy ?: privacyLevel,
                         )
-                    privacyLevelLoaded = savedPrivacy != null || privacyLevelLoaded
+                    hasPendingPrivacyChoice = savedPrivacy != null || hasPendingPrivacyChoice
                     persistProgress()
                     Log.d(TAG, "Onboarding status checked: hasCompleted=$hasCompleted, privacyLevel=${privacyLevel.name}")
                 } catch (e: Exception) {
@@ -506,22 +496,13 @@ class OnboardingViewModel
         }
 
         /**
-         * Update the anonymous crash reporting opt-in choice. Persisted when onboarding
-         * completes (see [completeOnboarding]).
-         */
-        fun setCrashReportingEnabled(enabled: Boolean) {
-            savedStateHandle[STATE_CRASH_REPORTING] = enabled
-            _state.value = _state.value.copy(crashReportingEnabled = enabled)
-        }
-
-        /**
          * Update the message privacy choice. Persisted when onboarding completes
          * (see [completeOnboarding]).
          */
         fun setNotificationPrivacyLevel(level: NotificationPrivacyLevel) {
             savedStateHandle[STATE_NOTIFICATION_PRIVACY] = level.name
             _state.value = _state.value.copy(notificationPrivacyLevel = level)
-            privacyLevelLoaded = true
+            hasPendingPrivacyChoice = true
         }
 
         /**
@@ -620,18 +601,6 @@ class OnboardingViewModel
                     }
                 }
             }
-        }
-
-        /**
-         * Handle notification permission result.
-         */
-        fun onNotificationPermissionResult(granted: Boolean) {
-            _state.value =
-                _state.value.copy(
-                    notificationsEnabled = granted,
-                    notificationsGranted = granted,
-                )
-            Log.d(TAG, "Notification permission result: granted=$granted")
         }
 
         /**
@@ -822,14 +791,9 @@ class OnboardingViewModel
         private suspend fun persistPrivacyChoices() {
             // Skip the write when the stored level never loaded: the default in state
             // would silently re-enable message previews the user had turned off.
-            if (privacyLevelLoaded) {
+            if (hasPendingPrivacyChoice) {
                 notificationHelper.setMessagePrivacyLevel(_state.value.notificationPrivacyLevel)
             }
-            val crashReportingEnabled = _state.value.crashReportingEnabled
-            crashReportManager.updateCrashReportingConsent(crashReportingEnabled) { granted ->
-                settingsRepository.setCrashReportingConsent(granted)
-            }
-            settingsRepository.markCrashReportingPromptSeen()
         }
 
         /**
@@ -1118,13 +1082,7 @@ class OnboardingViewModel
                         }
                     }
 
-                    // Persist the message privacy choice. Skip is a reachable exit from the
-                    // Permissions page, so the choice made there must not be discarded. Only
-                    // write when the level is known: a failed read must not overwrite the
-                    // stored choice with the revealing default.
-                    if (privacyLevelLoaded) {
-                        notificationHelper.setMessagePrivacyLevel(_state.value.notificationPrivacyLevel)
-                    }
+                    persistPrivacyChoices()
 
                     // Mark onboarding as completed
                     settingsRepository.markOnboardingCompleted()

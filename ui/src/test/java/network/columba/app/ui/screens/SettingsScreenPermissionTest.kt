@@ -86,6 +86,12 @@ class SettingsScreenPermissionTest {
         composeRule.onNodeWithText(text).performScrollTo().assertIsDisplayed()
     }
 
+    private fun confirmDisclosure() {
+        composeRule.onNodeWithText("Your message privacy setting", substring = true).assertExists()
+        composeRule.onNodeWithText("Continue").performClick()
+        composeRule.waitForIdle()
+    }
+
     private fun tapAction(text: String) {
         composeRule.onNodeWithText(text).performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -177,6 +183,7 @@ class SettingsScreenPermissionTest {
         val harness = settingsHarness(notificationsEnabled = false)
         harness.show()
         tapMasterSwitch()
+        confirmDisclosure()
 
         val started = shadowOf(composeRule.activity).nextStartedActivityForResult
         assertNotNull("Toggle-on while denied must launch the permission request", started)
@@ -195,6 +202,7 @@ class SettingsScreenPermissionTest {
         val harness = settingsHarness(notificationsEnabled = false)
         harness.show()
         tapMasterSwitch()
+        confirmDisclosure()
 
         val started = shadowOf(composeRule.activity).nextStartedActivityForResult
         assertNotNull(started)
@@ -216,6 +224,7 @@ class SettingsScreenPermissionTest {
 
         settingsHarness().show()
         tapAction(grantLabel())
+        confirmDisclosure()
 
         val started = shadowOf(composeRule.activity).nextStartedActivityForResult
         assertNotNull("Grant permission must launch the system permission dialog", started)
@@ -232,6 +241,7 @@ class SettingsScreenPermissionTest {
         val harness = settingsHarness()
         harness.show()
         tapAction(grantLabel())
+        confirmDisclosure()
 
         val started = shadowOf(composeRule.activity).nextStartedActivityForResult
         assertNotNull(started)
@@ -290,6 +300,7 @@ class SettingsScreenPermissionTest {
         val harness = settingsHarness()
         harness.show()
         tapAction(grantLabel())
+        confirmDisclosure()
 
         val started = shadowOf(composeRule.activity).nextStartedActivityForResult
         assertNotNull(started)

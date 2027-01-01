@@ -1,7 +1,6 @@
 package network.columba.app.navigation
 
 import android.content.Intent
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -13,14 +12,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import kotlinx.coroutines.flow.receiveAsFlow
-import network.columba.app.BuildConfig
 import network.columba.app.R
 import network.columba.app.Screen
-import network.columba.app.ui.components.NotificationPrivacyChooser
 import network.columba.app.ui.screens.onboarding.OnboardingInterfaceType
 import network.columba.app.ui.screens.onboarding.OnboardingPagerScreen
 import network.columba.app.ui.screens.settings.dialogs.IdentityQrCodeDialog
-import network.columba.app.util.BatteryOptimizationManager
 import network.columba.app.util.getBlePermissions
 import network.columba.app.viewmodel.IdentityUiState
 import network.columba.app.viewmodel.IdentityViewModel
@@ -69,7 +65,6 @@ internal fun OnboardingBinding(navController: NavHostController) {
             }
         }
     OnboardingPagerScreen(
-        crashReportingAvailable = BuildConfig.CRASH_REPORTING_AVAILABLE,
         currentPage = onboardingState.currentPage,
         isLoading = onboardingState.isLoading,
         isSaving = onboardingState.isSaving,
@@ -103,7 +98,6 @@ internal fun OnboardingBinding(navController: NavHostController) {
         blePermissionsDenied = onboardingState.blePermissionsDenied,
         notificationsGranted = onboardingState.notificationsGranted,
         batteryOptimizationExempt = onboardingState.batteryOptimizationExempt,
-        crashReportingEnabled = onboardingState.crashReportingEnabled,
         identityHash = identityHash,
         destinationHash = destinationHash,
         qrCodeData = qrCodeData,
@@ -140,12 +134,6 @@ internal fun OnboardingBinding(navController: NavHostController) {
                 },
             )
         },
-        notificationPrivacyChooser = {
-            NotificationPrivacyChooser(
-                selected = onboardingState.notificationPrivacyLevel,
-                onSelect = onboardingViewModel::setNotificationPrivacyLevel,
-            )
-        },
         onSkip = {
             onboardingViewModel.skipOnboarding { onboardingViewModel.completed.trySend(false) }
         },
@@ -166,17 +154,6 @@ internal fun OnboardingBinding(navController: NavHostController) {
         onRequestBlePermissions = {
             blePermissionsLauncher.launch(getBlePermissions())
         },
-        onNotificationPermissionResult = onboardingViewModel::onNotificationPermissionResult,
-        onEnableBatteryOptimization = {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                // Use safe method that handles OEM devices without direct
-                // exemption support. The screen's ON_RESUME observer re-reads
-                // the post-grant state once the user returns from the system
-                // Settings activity.
-                BatteryOptimizationManager.requestBatteryOptimizationExemption(context)
-            }
-        },
-        onCrashReportingToggle = onboardingViewModel::setCrashReportingEnabled,
         onStartMessaging = {
             onboardingViewModel.completeOnboarding { }
         },

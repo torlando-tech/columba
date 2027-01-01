@@ -38,7 +38,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -245,6 +244,7 @@ fun SettingsScreen(
         ) { granted ->
             hasNotificationPermission = granted
             notificationPermissionRequested = true
+            onMarkNotificationPermissionRequested()
             if (granted) {
                 // Persist enabled=true only once the permission is actually held.
                 onSetNotificationsEnabled(true)
@@ -252,12 +252,30 @@ fun SettingsScreen(
                 // Never leave enabled=true persisted without the permission, and record
                 // the refusal so a later tap on the card's warning routes to system
                 // settings instead of a dialog Android will no longer show.
-                onMarkNotificationPermissionRequested()
                 if (state.notificationsEnabled) {
                     onSetNotificationsEnabled(false)
                 }
             }
         }
+    var showAlertDisclosure by remember { mutableStateOf(false) }
+    if (showAlertDisclosure) {
+        network.columba.app.ui.components.ScrollableAlertDialog(
+            onDismissRequest = { showAlertDisclosure = false },
+            title = { Text(stringResource(R.string.message_privacy_title)) },
+            text = { Text(stringResource(R.string.chat_settings_disclosure)) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    showAlertDisclosure = false
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }) { Text(stringResource(R.string.chat_alerts_confirm)) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showAlertDisclosure = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
     val notificationPermissionDeniedForever =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             !hasNotificationPermission &&
@@ -515,7 +533,7 @@ fun SettingsScreen(
                                 // the only remaining way to grant it.
                                 openAppSettings(context)
                             } else {
-                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                showAlertDisclosure = true
                             }
                         } else {
                             onSetNotificationsEnabled(enabled)
@@ -527,7 +545,7 @@ fun SettingsScreen(
                         if (notificationPermissionDeniedForever) {
                             openAppSettings(context)
                         } else {
-                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            showAlertDisclosure = true
                         }
                     },
                     privacyLevel = state.notificationPrivacyLevel,

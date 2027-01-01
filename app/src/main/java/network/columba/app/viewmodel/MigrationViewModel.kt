@@ -443,6 +443,7 @@ class MigrationViewModel
                         MigrationUiState.Error(UiMessage.Text(R.string.migration_could_not_open_export_file))
                     return@launch
                 }
+                migrationExporter.recordSavedBackup(sourceUri)
                 _uiState.value = MigrationUiState.ExportSaved
                 cleanupExportFiles()
             }

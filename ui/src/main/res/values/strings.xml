@@ -3189,4 +3189,19 @@
     <string name="network_status_manage_connections">Manage connections</string>
     <string name="network_status_manage_relays">Manage relays</string>
     <string name="network_status_connection_diagnostics">Connection diagnostics</string>
+    <string name="chat_settings_disclosure">Your message privacy setting controls what appears on the lock screen and in Android notification history. To change it first, cancel and open Message Privacy.</string>
+    <string name="chat_alerts_title">Want to know when someone replies?</string>
+    <string name="chat_alerts_body">Choose what appears on your lock screen and in Android notification history before allowing alerts.</string>
+    <string name="chat_alerts_choose">Choose previews</string>
+    <string name="chat_alerts_confirm">Continue</string>
+    <string name="chat_alerts_off">Reply alerts are off. You can enable them in Settings under Notifications.</string>
+    <string name="chat_alerts_failed">Could not save your choice. Check notification settings.</string>
+    <string name="chat_backup_title">Back up your identity</string>
+    <string name="chat_backup_body">If you lose this device, you could lose your address. Open the menu for your active identity, choose Export as File and keep the private file somewhere safe.</string>
+    <string name="chat_battery_title">Keep replies coming in the background</string>
+    <string name="chat_battery_body">Android may delay messages when Columba is in the background. Allowing unrestricted use can help, but may drain your battery faster.</string>
+    <string name="chat_battery_unavailable">Battery settings are unavailable on this device.</string>
+    <string name="chat_reporting_body">You can share crash reports to help diagnose problems. Review what gets sent before deciding.</string>
+    <string name="chat_reporting_review">Review details</string>
+    <string name="chat_prompt_dismiss">Dismiss</string>
 </resources>

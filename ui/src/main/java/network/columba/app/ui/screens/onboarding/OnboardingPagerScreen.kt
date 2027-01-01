@@ -1,9 +1,5 @@
 package network.columba.app.ui.screens.onboarding
 
-import android.Manifest
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -51,30 +47,18 @@ import network.columba.app.ui.components.BlePermissionBottomSheet
 import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.screens.onboarding.pages.CompletePage
 import network.columba.app.ui.screens.onboarding.pages.ConnectivityPage
-import network.columba.app.ui.screens.onboarding.pages.CrashReportingPage
 import network.columba.app.ui.screens.onboarding.pages.IdentityPage
-import network.columba.app.ui.screens.onboarding.pages.PermissionsPage
 import network.columba.app.ui.screens.onboarding.pages.WelcomePage
 
 /**
  * Main onboarding screen with horizontal pager for multi-step setup.
- * Guides users through identity setup, connectivity options, and permissions.
- *
- * The screen takes state + callbacks only: its ViewModels ([OnboardingViewModel],
- * [network.columba.app.viewmodel.DebugViewModel]) stay in `:app` and are wired at the
- * navigation call site. The crash-reporting opt-in page is present only when
- * [crashReportingAvailable] is set — `BuildConfig.CRASH_REPORTING_AVAILABLE` is read by
- * the caller, never here.
- *
- * @param onOnboardingComplete Callback when onboarding finishes. Parameter indicates whether to
- *                             navigate to RNode wizard (true if LoRa Radio was selected).
+ * Optional settings are offered after first use, outside the pager.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OnboardingPagerScreen(
     onOnboardingComplete: (navigateToRNodeWizard: Boolean) -> Unit,
     onImportData: () -> Unit,
-    crashReportingAvailable: Boolean,
     currentPage: Int,
     isLoading: Boolean,
     isSaving: Boolean,
@@ -84,12 +68,10 @@ fun OnboardingPagerScreen(
     blePermissionsDenied: Boolean,
     notificationsGranted: Boolean,
     batteryOptimizationExempt: Boolean,
-    crashReportingEnabled: Boolean,
     identityHash: String?,
     destinationHash: String?,
     qrCodeData: String?,
     identityQrDialog: @Composable (onDismiss: () -> Unit) -> Unit,
-    notificationPrivacyChooser: @Composable () -> Unit,
     onSkip: () -> Unit,
     onCheckInitialBatteryState: () -> Unit,
     onRefreshPermissionState: () -> Unit,
@@ -97,9 +79,6 @@ fun OnboardingPagerScreen(
     onDisplayNameChange: (String) -> Unit,
     onInterfaceToggle: (OnboardingInterfaceType) -> Unit,
     onRequestBlePermissions: () -> Unit,
-    onNotificationPermissionResult: (Boolean) -> Unit,
-    onEnableBatteryOptimization: () -> Unit,
-    onCrashReportingToggle: (Boolean) -> Unit,
     onStartMessaging: (hasLoRaSelected: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     checkingEndpoint: String? = null,
@@ -121,23 +100,19 @@ fun OnboardingPagerScreen(
     var showBlePermissionSheet by remember { mutableStateOf(false) }
     val blePermissionSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    // Ordered pages for this flavor. The crash-reporting opt-in page is only present when
-    // crash reporting is available (sentry flavor). Navigation below is relative
-    // (page + 1 / page - 1) so a missing page never breaks indices.
-    val pages = remember(crashReportingAvailable) { onboardingPages(crashReportingAvailable) }
+    val pages = OnboardingPage.entries
     val pagerState =
         rememberPagerState(
             initialPage = currentPage.coerceIn(0, pages.lastIndex),
             pageCount = { pages.size },
         )
 
-    // Notification permission launcher (Android 13+)
-    val notificationPermissionLauncher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.RequestPermission(),
-        ) { granted ->
-            onNotificationPermissionResult(granted)
+    androidx.activity.compose.BackHandler(enabled = pagerState.currentPage > 0 && !showBlePermissionSheet) {
+        if (!isSaving) {
+            if (pagerState.currentPage == pages.lastIndex) onEditConnections()
+            scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
         }
+    }
 
     // Check initial battery status
     LaunchedEffect(Unit) {
@@ -162,8 +137,8 @@ fun OnboardingPagerScreen(
 
     // Sync pager state with the caller's current page
     LaunchedEffect(currentPage) {
-        if (pagerState.currentPage != currentPage) {
-            pagerState.animateScrollToPage(currentPage)
+        if (pagerState.currentPage != currentPage.coerceIn(0, pages.lastIndex)) {
+            pagerState.animateScrollToPage(currentPage.coerceIn(0, pages.lastIndex))
         }
     }
 
@@ -250,32 +225,6 @@ fun OnboardingPagerScreen(
                                 isSaving = isSaving,
                                 onConfigureRNode = onConfigureRNode,
                                 onConfigureTcp = onConfigureTcp,
-                            )
-                        OnboardingPage.PERMISSIONS ->
-                            PermissionsPage(
-                                notificationsGranted = notificationsGranted,
-                                batteryOptimizationExempt = batteryOptimizationExempt,
-                                onEnableNotifications = {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                        notificationPermissionLauncher.launch(
-                                            Manifest.permission.POST_NOTIFICATIONS,
-                                        )
-                                    } else {
-                                        // Pre-Android 13, notifications are enabled by default
-                                        onNotificationPermissionResult(true)
-                                    }
-                                },
-                                onEnableBatteryOptimization = onEnableBatteryOptimization,
-                                notificationPrivacyChooser = notificationPrivacyChooser,
-                                onBack = { goBack() },
-                                onContinue = { goNext() },
-                            )
-                        OnboardingPage.CRASH_REPORTING ->
-                            CrashReportingPage(
-                                crashReportingEnabled = crashReportingEnabled,
-                                onCrashReportingToggle = onCrashReportingToggle,
-                                onBack = { goBack() },
-                                onContinue = { goNext() },
                             )
                         OnboardingPage.COMPLETE ->
                             CompletePage(

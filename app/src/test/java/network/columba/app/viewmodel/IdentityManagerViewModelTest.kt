@@ -99,6 +99,8 @@ class IdentityManagerViewModelTest {
      * Creates a new ViewModel instance inside a test's runTest scope.
      * This ensures coroutines are properly tracked by the test infrastructure.
      */
+    private val promptSettings = mockk<network.columba.app.repository.SettingsRepository>(relaxUnitFun = true)
+
     private fun createTestViewModel(): IdentityManagerViewModel =
         IdentityManagerViewModel(
             mockContext,
@@ -106,6 +108,7 @@ class IdentityManagerViewModelTest {
             mockKeyProvider,
             mockProtocol,
             mockInterfaceConfigManager,
+            promptSettings,
         )
 
     // ========== Helper Functions ==========
@@ -546,7 +549,7 @@ class IdentityManagerViewModelTest {
             // Given
             every { mockRepository.allIdentities } returns MutableStateFlow(emptyList())
             every { mockRepository.activeIdentity } returns MutableStateFlow(createTestIdentity(hash = "active", isActive = true))
-            val viewModel = IdentityManagerViewModel(mockContext, mockRepository, mockKeyProvider, mockProtocol, mockInterfaceConfigManager)
+            val viewModel = IdentityManagerViewModel(mockContext, mockRepository, mockKeyProvider, mockProtocol, mockInterfaceConfigManager, promptSettings)
 
             coEvery { mockRepository.deleteIdentity("id1") } returns Result.success(Unit)
 
@@ -574,7 +577,7 @@ class IdentityManagerViewModelTest {
             // Given - trying to delete the active identity
             every { mockRepository.allIdentities } returns MutableStateFlow(emptyList())
             every { mockRepository.activeIdentity } returns MutableStateFlow(createTestIdentity(hash = "id1", isActive = true))
-            val viewModel = IdentityManagerViewModel(mockContext, mockRepository, mockKeyProvider, mockProtocol, mockInterfaceConfigManager)
+            val viewModel = IdentityManagerViewModel(mockContext, mockRepository, mockKeyProvider, mockProtocol, mockInterfaceConfigManager, promptSettings)
 
             // WhileSubscribed requires active collector - subscribe to activeIdentity to start the flow
             val identityJob =
@@ -621,7 +624,7 @@ class IdentityManagerViewModelTest {
             // Given
             every { mockRepository.allIdentities } returns MutableStateFlow(emptyList())
             every { mockRepository.activeIdentity } returns MutableStateFlow(createTestIdentity(hash = "active", isActive = true))
-            val viewModel = IdentityManagerViewModel(mockContext, mockRepository, mockKeyProvider, mockProtocol, mockInterfaceConfigManager)
+            val viewModel = IdentityManagerViewModel(mockContext, mockRepository, mockKeyProvider, mockProtocol, mockInterfaceConfigManager, promptSettings)
 
             coEvery { mockRepository.deleteIdentity("id1") } returns
                 Result.failure(
@@ -742,6 +745,7 @@ class IdentityManagerViewModelTest {
                 assertTrue(awaitItem() is IdentityManagerUiState.Loading)
                 val successState = awaitItem()
                 assertTrue(successState is IdentityManagerUiState.Success)
+                coVerify { promptSettings.markBackupHandled("imported_hash") }
                 assertEquals(
                     UiMessage.Text(R.string.identity_imported),
                     (successState as IdentityManagerUiState.Success).message,
@@ -1270,6 +1274,7 @@ class IdentityManagerViewModelTest {
                 assertTrue(awaitItem() is IdentityManagerUiState.Loading)
                 val exportState = awaitItem()
                 assertTrue(exportState is IdentityManagerUiState.ExportTextReady)
+                coVerify(exactly = 0) { promptSettings.markBackupHandled(any()) }
 
                 // Verify round-trip: decode the Base32 string back to bytes
                 val decoded =
@@ -1497,6 +1502,7 @@ class IdentityManagerViewModelTest {
             // Then — state is ExportReady (URI stored internally for subsequent SAF save)
             viewModel.uiState.test {
                 val state = awaitItem()
+                coVerify(exactly = 0) { promptSettings.markBackupHandled(any()) }
                 assertTrue(state is IdentityManagerUiState.ExportReady)
                 assertEquals(mockUri, (state as IdentityManagerUiState.ExportReady).uri)
             }
@@ -1534,6 +1540,7 @@ class IdentityManagerViewModelTest {
             // Then
             viewModel.uiState.test {
                 val state = awaitItem()
+                coVerify { promptSettings.markBackupHandled("id1") }
                 assertTrue("Expected Success but was $state", state is IdentityManagerUiState.Success)
                 assertEquals(
                     UiMessage.Text(R.string.identity_exported),
@@ -1574,6 +1581,7 @@ class IdentityManagerViewModelTest {
             viewModel.uiState.test {
                 val state = awaitItem()
                 assertTrue("Expected Error but was $state", state is IdentityManagerUiState.Error)
+                coVerify(exactly = 0) { promptSettings.markBackupHandled(any()) }
                 assertEquals(
                     R.string.identity_open_file_failed,
                     ((state as IdentityManagerUiState.Error).message as UiMessage.Text).id,
@@ -1703,7 +1711,7 @@ class IdentityManagerViewModelTest {
             // Given
             every { mockRepository.allIdentities } returns MutableStateFlow(emptyList())
             every { mockRepository.activeIdentity } returns MutableStateFlow(createTestIdentity(hash = "active", isActive = true))
-            val viewModel = IdentityManagerViewModel(mockContext, mockRepository, mockKeyProvider, mockProtocol, mockInterfaceConfigManager)
+            val viewModel = IdentityManagerViewModel(mockContext, mockRepository, mockKeyProvider, mockProtocol, mockInterfaceConfigManager, promptSettings)
 
             coEvery { mockRepository.deleteIdentity(any()) } returns Result.success(Unit)
 

@@ -11,8 +11,6 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,7 +41,6 @@ data class OnboardingScreenTestFixtures(
     val blePermissionsDenied: Boolean = false,
     val notificationsGranted: Boolean = false,
     val batteryOptimizationExempt: Boolean = false,
-    val crashReportingEnabled: Boolean = false,
     val identityHash: String? = "test_identity_hash",
     val destinationHash: String? = "test_destination_hash",
     val qrCodeData: String? = "test_qr_data",
@@ -79,9 +76,6 @@ data class OnboardingScreenTestFixtures(
         onDisplayNameChange: (String) -> Unit = {},
         onInterfaceToggle: (OnboardingInterfaceType) -> Unit = {},
         onRequestBlePermissions: () -> Unit = {},
-        onNotificationPermissionResult: (Boolean) -> Unit = {},
-        onEnableBatteryOptimization: () -> Unit = {},
-        onCrashReportingToggle: (Boolean) -> Unit = {},
         onStartMessaging: (hasLoRaSelected: Boolean) -> Unit = {},
         onOnboardingComplete: (navigateToRNodeWizard: Boolean) -> Unit = {},
         onImportData: () -> Unit = {},
@@ -93,7 +87,6 @@ data class OnboardingScreenTestFixtures(
         OnboardingPagerScreen(
             onOnboardingComplete = onOnboardingComplete,
             onImportData = onImportData,
-            crashReportingAvailable = crashReportingAvailable,
             currentPage = currentPage,
             isLoading = isLoading,
             isSaving = isSaving,
@@ -103,12 +96,10 @@ data class OnboardingScreenTestFixtures(
             blePermissionsDenied = blePermissionsDenied,
             notificationsGranted = notificationsGranted,
             batteryOptimizationExempt = batteryOptimizationExempt,
-            crashReportingEnabled = crashReportingEnabled,
             identityHash = identityHash,
             destinationHash = destinationHash,
             qrCodeData = qrCodeData,
             identityQrDialog = { _ -> },
-            notificationPrivacyChooser = { TestNotificationPrivacyChooser() },
             onSkip = onSkip,
             onCheckInitialBatteryState = onCheckInitialBatteryState,
             onRefreshPermissionState = onRefreshPermissionState,
@@ -116,9 +107,6 @@ data class OnboardingScreenTestFixtures(
             onDisplayNameChange = onDisplayNameChange,
             onInterfaceToggle = onInterfaceToggle,
             onRequestBlePermissions = onRequestBlePermissions,
-            onNotificationPermissionResult = onNotificationPermissionResult,
-            onEnableBatteryOptimization = onEnableBatteryOptimization,
-            onCrashReportingToggle = onCrashReportingToggle,
             onStartMessaging = onStartMessaging,
         )
     }

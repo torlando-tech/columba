@@ -59,7 +59,6 @@ class OnboardingViewModelTest {
     private lateinit var mockIdentityRepository: IdentityRepository
     private lateinit var mockInterfaceRepository: InterfaceRepository
     private lateinit var mockInterfaceConfigManager: InterfaceConfigManager
-    private lateinit var mockCrashReportManager: network.columba.app.util.CrashReportManager
     private lateinit var mockNotificationHelper: NotificationHelper
     private val transportAdmin = mockk<RnsTransportAdmin>()
     private lateinit var mockRnsCore: network.columba.app.rns.api.RnsCore
@@ -77,7 +76,6 @@ class OnboardingViewModelTest {
         mockIdentityRepository = mockk()
         mockInterfaceRepository = mockk()
         mockInterfaceConfigManager = mockk()
-        mockCrashReportManager = mockk()
         mockNotificationHelper = mockk()
         mockRnsCore = mockk()
         mockRnsLxmf = mockk()
@@ -94,7 +92,6 @@ class OnboardingViewModelTest {
         coEvery { transportAdmin.isSharedInstanceAvailable() } returns false
         coEvery { transportAdmin.isHostingSharedInstance() } returns false
         coEvery { mockNotificationHelper.setMessagePrivacyLevel(any()) } just Runs
-        coEvery { mockCrashReportManager.updateCrashReportingConsent(any(), any(), any()) } returns Unit
 
         // Default stubs for SettingsRepository
         coEvery { mockSettingsRepository.hasCompletedOnboardingFlow } returns MutableStateFlow(false)
@@ -131,7 +128,6 @@ class OnboardingViewModelTest {
             mockIdentityRepository,
             mockInterfaceRepository,
             mockInterfaceConfigManager,
-            mockCrashReportManager,
             mockNotificationHelper,
             transportAdmin,
             mockRnsCore,
@@ -387,38 +383,6 @@ class OnboardingViewModelTest {
         }
 
     // ========== Permission Result Tests ==========
-
-    @Test
-    fun `onNotificationPermissionResult updates state when granted`() =
-        runTest {
-            val viewModel = createViewModel()
-            advanceUntilIdle()
-
-            viewModel.onNotificationPermissionResult(true)
-            advanceUntilIdle()
-
-            viewModel.state.test {
-                val state = awaitItem()
-                assertTrue(state.notificationsEnabled)
-                assertTrue(state.notificationsGranted)
-            }
-        }
-
-    @Test
-    fun `onNotificationPermissionResult updates state when denied`() =
-        runTest {
-            val viewModel = createViewModel()
-            advanceUntilIdle()
-
-            viewModel.onNotificationPermissionResult(false)
-            advanceUntilIdle()
-
-            viewModel.state.test {
-                val state = awaitItem()
-                assertFalse(state.notificationsEnabled)
-                assertFalse(state.notificationsGranted)
-            }
-        }
 
     @Test
     fun `onBlePermissionsResult updates state when granted`() =
@@ -1152,17 +1116,16 @@ class OnboardingViewModelTest {
 
             vm.updateDisplayName("Offline User")
             vm.setNotificationPrivacyLevel(NotificationPrivacyLevel.NONE)
-            vm.setCrashReportingEnabled(true)
             vm.finishOnboarding { }
             advanceUntilIdle()
 
             coVerify { mockIdentityRepository.updateDisplayName(identity.identityHash, "Offline User") }
             coVerify { mockNotificationHelper.setMessagePrivacyLevel(NotificationPrivacyLevel.NONE) }
-            coVerify { mockCrashReportManager.updateCrashReportingConsent(true, any(), any()) }
+            coVerify(exactly = 0) { mockSettingsRepository.markCrashReportingPromptSeen() }
+            coVerify(exactly = 0) { mockSettingsRepository.setCrashReportingConsent(any()) }
             coVerify(exactly = 0) { mockInterfaceConfigManager.applyForOnboarding() }
             assertEquals("Offline User", vm.state.value.displayName)
             assertEquals(NotificationPrivacyLevel.NONE, vm.state.value.notificationPrivacyLevel)
-            assertTrue(vm.state.value.crashReportingEnabled)
             assertTrue(vm.state.value.hasCompletedOnboarding)
             assertFalse(vm.state.value.verificationPending)
         }
@@ -1273,19 +1236,17 @@ class OnboardingViewModelTest {
         }
 
     @Test
-    fun `recreation restores privacy and crash reporting choices`() =
+    fun `recreation restores explicit privacy choice`() =
         runTest {
             val vm = createViewModel()
             advanceUntilIdle()
             vm.setNotificationPrivacyLevel(NotificationPrivacyLevel.NONE)
-            vm.setCrashReportingEnabled(true)
 
             coEvery { mockSettingsRepository.notificationPrivacyLevelFlow } returns MutableStateFlow(NotificationPrivacyLevel.FULL)
             val recreated = createViewModel()
             advanceUntilIdle()
 
             assertEquals(NotificationPrivacyLevel.NONE, recreated.state.value.notificationPrivacyLevel)
-            assertTrue(recreated.state.value.crashReportingEnabled)
         }
 
     @Test
@@ -1386,7 +1347,7 @@ class OnboardingViewModelTest {
                 ownershipRelease.await()
                 false
             }
-            coEvery { mockCrashReportManager.updateCrashReportingConsent(any(), any(), any()) } coAnswers {
+            coEvery { mockNotificationHelper.setMessagePrivacyLevel(any()) } coAnswers {
                 privacyStarted.complete(Unit)
                 privacyRelease.await()
             }
@@ -1395,6 +1356,7 @@ class OnboardingViewModelTest {
             var completions = 0
 
             try {
+                vm.setNotificationPrivacyLevel(NotificationPrivacyLevel.NONE)
                 vm.completeOnboarding { completions++ }
                 runCurrent()
 

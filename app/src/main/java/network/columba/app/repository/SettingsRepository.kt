@@ -157,6 +157,9 @@ class SettingsRepository
         }
 
         private object PreferencesKeys {
+            val REPLY_OFFER_DISMISSED = booleanPreferencesKey("reply_offer_dismissed")
+            val BATTERY_OFFER_DISMISSED = booleanPreferencesKey("battery_offer_dismissed")
+
             // Notification preferences
             val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
             val NOTIFICATION_RECEIVED_MESSAGE = booleanPreferencesKey("notification_received_message")
@@ -589,18 +592,24 @@ class SettingsRepository
             }
         }
 
-        /**
-         * Flow of how much a received-message notification reveals.
-         * Defaults to [NotificationPrivacyLevel.DEFAULT] when no level was ever stored;
-         * a stored but unrecognised value fails closed to [NotificationPrivacyLevel.NONE].
-         */
+        // Fresh installs can already have notification permission before the first send.
+        // Keep legacy installs' default and always honor explicit and recovered preferences.
+        private fun messagePrivacy(prefs: Preferences): NotificationPrivacyLevel {
+            val stored = prefs[PreferencesKeys.NOTIFICATION_PRIVACY_LEVEL]
+            if (stored == null && prefs[PreferencesKeys.HAS_COMPLETED_ONBOARDING] != true) return NotificationPrivacyLevel.NONE
+            return NotificationPrivacyLevel.resolve(stored, prefs[SETTINGS_CORRUPTION_RECOVERED] == true)
+        }
+
+        private fun preserveMessagePrivacy(preferences: MutablePreferences) {
+            if (preferences[PreferencesKeys.NOTIFICATION_PRIVACY_LEVEL] == null) {
+                preferences[PreferencesKeys.NOTIFICATION_PRIVACY_LEVEL] = messagePrivacy(preferences).name
+            }
+        }
+
         val notificationPrivacyLevelFlow: Flow<NotificationPrivacyLevel> =
             context.dataStore.data
                 .map { preferences ->
-                    NotificationPrivacyLevel.resolve(
-                        storedName = preferences[PreferencesKeys.NOTIFICATION_PRIVACY_LEVEL],
-                        corruptionRecovered = preferences[SETTINGS_CORRUPTION_RECOVERED] == true,
-                    )
+                    messagePrivacy(preferences)
                 }.distinctUntilChanged()
 
         /**
@@ -639,10 +648,7 @@ class SettingsRepository
         private suspend fun mirrorNotificationSettings() {
             val preferences = context.dataStore.data.first()
             val level =
-                NotificationPrivacyLevel.resolve(
-                    storedName = preferences[PreferencesKeys.NOTIFICATION_PRIVACY_LEVEL],
-                    corruptionRecovered = preferences[SETTINGS_CORRUPTION_RECOVERED] == true,
-                )
+                messagePrivacy(preferences)
             context
                 .getSharedPreferences(MessageNotificationBridge.CROSS_PROCESS_PREFS_NAME, Context.MODE_MULTI_PROCESS)
                 .edit()
@@ -680,6 +686,39 @@ class SettingsRepository
             context.dataStore.edit { preferences ->
                 preferences[PreferencesKeys.HAS_REQUESTED_NOTIFICATION_PERMISSION] = true
             }
+        }
+
+        private fun backupHandledKey(hash: String) = booleanPreferencesKey("identity_backup_handled_$hash")
+
+        internal fun chatPromptPreferences(hash: String): Flow<ChatPromptPreferences> =
+            settingsStore.data.map { prefs ->
+                ChatPromptPreferences(
+                    completed = prefs[PreferencesKeys.HAS_COMPLETED_ONBOARDING] == true,
+                    privacy = messagePrivacy(prefs),
+                    offerReplies =
+                        prefs[PreferencesKeys.NOTIFICATIONS_ENABLED] != false &&
+                            (prefs[PreferencesKeys.NOTIFICATION_RECEIVED_MESSAGE] != false ||
+                                prefs[PreferencesKeys.NOTIFICATION_RECEIVED_MESSAGE_FAVORITE] != false) &&
+                            prefs[PreferencesKeys.HAS_REQUESTED_NOTIFICATION_PERMISSION] != true &&
+                            prefs[PreferencesKeys.REPLY_OFFER_DISMISSED] != true,
+                    offerBattery = prefs[PreferencesKeys.BATTERY_OFFER_DISMISSED] != true,
+                    offerBackup = prefs[backupHandledKey(hash)] != true,
+                    offerReporting =
+                        prefs[PreferencesKeys.HAS_SEEN_CRASH_REPORTING_PROMPT] != true &&
+                            prefs[PreferencesKeys.CRASH_REPORTING_CONSENT] == null,
+                )
+            }.distinctUntilChanged()
+
+        internal suspend fun dismissReplyOffer() {
+            settingsStore.edit { it[PreferencesKeys.REPLY_OFFER_DISMISSED] = true }
+        }
+
+        internal suspend fun dismissBatteryOffer() {
+            settingsStore.edit { it[PreferencesKeys.BATTERY_OFFER_DISMISSED] = true }
+        }
+
+        internal suspend fun markBackupHandled(hash: String) {
+            settingsStore.edit { it[backupHandledKey(hash)] = true }
         }
 
         /**
@@ -754,6 +793,8 @@ class SettingsRepository
          */
         suspend fun markOnboardingCompleted() {
             context.dataStore.edit { preferences ->
+                // Completing or skipping setup must never broaden the effective preview level.
+                preserveMessagePrivacy(preferences)
                 preferences[PreferencesKeys.HAS_COMPLETED_ONBOARDING] = true
             }
         }
@@ -828,6 +869,8 @@ class SettingsRepository
          */
         suspend fun clearOnboardingCompleted() {
             context.dataStore.edit { preferences ->
+                // Preserve the effective preview choice when a legacy user repeats setup.
+                preserveMessagePrivacy(preferences)
                 preferences.remove(PreferencesKeys.HAS_COMPLETED_ONBOARDING)
             }
         }

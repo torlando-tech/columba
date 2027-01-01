@@ -10,11 +10,7 @@ import androidx.compose.ui.res.stringResource
 import network.columba.app.ui.R
 import network.columba.app.ui.components.ScrollableAlertDialog
 
-/**
- * One-time opt-in dialog shown on launch to existing users (those who completed onboarding
- * before opt-in crash reporting existed). Only used in the sentry flavor. Either choice
- * marks the prompt seen so it never reappears.
- */
+/** Review opened explicitly from the optional Sentry reminder in Chats. */
 @Composable
 fun CrashReportingOptInDialog(
     onEnable: () -> Unit,

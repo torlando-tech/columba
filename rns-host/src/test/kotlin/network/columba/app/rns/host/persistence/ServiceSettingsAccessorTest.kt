@@ -231,6 +231,14 @@ class ServiceSettingsAccessorTest {
     }
 
     @Test
+    fun `partial notification mirror cannot expose sender or message`() {
+        prefs.edit().putBoolean(MessageNotificationBridge.KEY_MIRROR_WRITTEN, true).apply()
+        val mirror = requireNotNull(accessor.getNotificationMirror())
+        assertFalse(mirror.revealPreview)
+        assertFalse(mirror.revealSender)
+    }
+
+    @Test
     fun `notification mirror reflects keys written by the app process`() {
         prefs
             .edit()

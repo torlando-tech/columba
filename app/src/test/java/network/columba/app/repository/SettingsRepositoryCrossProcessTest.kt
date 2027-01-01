@@ -233,15 +233,15 @@ class SettingsRepositoryCrossProcessTest {
     // ========== Message notification mirror ==========
 
     @Test
-    fun `syncNotificationMirror writes permissive defaults on a fresh install`() =
+    fun `syncNotificationMirror enables delivery without identifying content on a fresh install`() =
         runTest {
             repository.syncNotificationMirror()
 
             assertTrue(crossProcessPrefs.getBoolean(MessageNotificationBridge.KEY_NOTIFICATIONS_ENABLED, false))
             assertTrue(crossProcessPrefs.getBoolean(MessageNotificationBridge.KEY_RECEIVED_MESSAGE, false))
             assertTrue(crossProcessPrefs.getBoolean(MessageNotificationBridge.KEY_RECEIVED_MESSAGE_FAVORITE, false))
-            assertTrue(crossProcessPrefs.getBoolean(MessageNotificationBridge.KEY_REVEAL_PREVIEW, false))
-            assertTrue(crossProcessPrefs.getBoolean(MessageNotificationBridge.KEY_REVEAL_SENDER, false))
+            assertFalse(crossProcessPrefs.getBoolean(MessageNotificationBridge.KEY_REVEAL_PREVIEW, true))
+            assertFalse(crossProcessPrefs.getBoolean(MessageNotificationBridge.KEY_REVEAL_SENDER, true))
             assertTrue(
                 "the mirror must be marked authoritative, or :reticulum refuses to notify",
                 crossProcessPrefs.getBoolean(MessageNotificationBridge.KEY_MIRROR_WRITTEN, false),

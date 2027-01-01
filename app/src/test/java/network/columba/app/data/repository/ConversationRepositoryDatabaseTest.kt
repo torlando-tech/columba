@@ -10,6 +10,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -75,6 +76,29 @@ class ConversationRepositoryDatabaseTest : DatabaseTest() {
     fun teardownDispatcher() {
         Dispatchers.resetMain()
     }
+
+    @Test
+    fun `a delayed write or clear stays with the original identity after switching`() =
+        runTest {
+            insertTestIdentity(identityHash = "other", displayName = "Other", isActive = false)
+            localIdentityDao.setActive("other")
+            repository.saveDraft(TEST_PEER_HASH, "other draft")
+            repository.saveDraft(TEST_PEER_HASH, "original draft", localIdentityHash = TEST_IDENTITY_HASH)
+            assertEquals("original draft", repository.getDraft(TEST_PEER_HASH, localIdentityHash = TEST_IDENTITY_HASH))
+            repository.clearDraft(TEST_PEER_HASH, localIdentityHash = TEST_IDENTITY_HASH)
+            assertEquals("other draft", repository.getDraft(TEST_PEER_HASH))
+        }
+
+    @Test
+    fun `first outbound is identity scoped and does not require a receipt`() =
+        runTest {
+            val first = Message("one", TEST_PEER_HASH, "hello", 1000L, true, status = "pending")
+            repository.saveMessage(TEST_PEER_HASH, "Peer", first, null)
+            assertEquals("one", repository.observeOnlyOutboundId(TEST_IDENTITY_HASH).first())
+            assertNull(repository.observeOnlyOutboundId("other").first())
+            repository.saveMessage(TEST_PEER_HASH, "Peer", first.copy(id = "two"), null)
+            assertNull(repository.observeOnlyOutboundId(TEST_IDENTITY_HASH).first())
+        }
 
     // ========== An unsent target is not a thread (threads-spec §5) ==========
 

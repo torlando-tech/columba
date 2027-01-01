@@ -10,6 +10,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import network.columba.app.R
 import network.columba.app.audio.Codec2RawAudioCodec
@@ -406,6 +407,7 @@ class MessagingViewModelTest {
     private fun createTestViewModel(
         microphoneArbiter: MicrophoneAdmissionArbiter = MicrophoneAdmissionArbiter(),
         savedState: SavedStateHandle = SavedStateHandle(),
+        draftScope: kotlinx.coroutines.CoroutineScope? = null,
     ): MessagingViewModel =
         MessagingViewModel(
             applicationContext,
@@ -428,6 +430,7 @@ class MessagingViewModelTest {
             rnsTelephony,
             microphoneArbiter,
             savedState,
+            draftScope,
         )
 
     private fun outgoingDeliveryMessage(
@@ -572,6 +575,93 @@ class MessagingViewModelTest {
 
             assertEquals(expected, localViewModel.peerActivity.value)
             collection.cancel()
+        }
+
+    @Test
+    fun `composer keeps the original draft owner when the active identity changes`() =
+        runViewModelTest {
+            val owner = mockk<network.columba.app.data.db.entity.LocalIdentityEntity>()
+            val other = mockk<network.columba.app.data.db.entity.LocalIdentityEntity>()
+            every { owner.identityHash } returns "owner"
+            every { other.identityHash } returns "other"
+            val active = MutableStateFlow(owner)
+            every { identityRepository.activeIdentity } returns active
+            coEvery { conversationRepository.getDraft(testPeerHash, null, "owner") } returns null
+            coEvery { conversationRepository.saveDraft(testPeerHash, any(), null, "owner") } just Runs
+
+            assertTrue(viewModel.ownsComposer.first())
+            viewModel.loadMessages(testPeerHash)
+            advanceUntilIdle()
+            viewModel.onDraftTextChanged("private")
+            active.value = other
+            assertFalse(viewModel.ownsComposer.first())
+            viewModel.flushPendingDraft()
+            advanceUntilIdle()
+            coVerify(exactly = 1) { conversationRepository.saveDraft(testPeerHash, "private", null, "owner") }
+            coVerify(exactly = 0) { conversationRepository.saveDraft(any(), any(), any(), "other") }
+        }
+
+    @Test
+    fun `a new composer waits for the previous instance to finish flushing the same draft`() =
+        runTest {
+            val original = createTestViewModel(draftScope = this)
+            var stored = "previous"
+            val write = CompletableDeferred<Unit>()
+            coEvery { conversationRepository.getDraft(testPeerHash, null) } coAnswers { stored }
+            coEvery { conversationRepository.saveDraft(testPeerHash, any(), null) } coAnswers {
+                write.await()
+                stored = secondArg<String>()
+            }
+            original.loadMessages(testPeerHash)
+            advanceUntilIdle()
+            original.onDraftTextChanged("latest")
+            original.flushPendingDraft()
+            original.viewModelScope.cancel()
+            val reopened = createTestViewModel()
+            reopened.loadMessages(testPeerHash)
+            advanceUntilIdle()
+            try {
+                coVerify(exactly = 1) { conversationRepository.getDraft(testPeerHash, null) }
+                assertNull(reopened.draftText.value)
+            } finally {
+                write.complete(Unit)
+                advanceUntilIdle()
+            }
+            assertEquals("latest", reopened.draftText.value)
+        }
+
+    @Test
+    fun `switching recipients flushes the typed text before the debounce expires`() =
+        runViewModelTest {
+            coEvery { conversationRepository.getDraft(any(), any()) } returns null
+            coEvery { conversationRepository.saveDraft(any(), any(), any()) } just Runs
+            viewModel.loadMessages(testPeerHash)
+            advanceUntilIdle()
+            viewModel.onDraftTextChanged("still typing")
+            viewModel.loadMessages("01".repeat(16))
+            advanceUntilIdle()
+            coVerify(exactly = 1) { conversationRepository.saveDraft(testPeerHash, "still typing", null) }
+            assertNull(viewModel.draftText.value)
+        }
+
+    @Test
+    fun `late restore cannot replace newer edits and rotation keeps the unsent draft`() =
+        runViewModelTest {
+            val restore = CompletableDeferred<String?>()
+            coEvery { conversationRepository.getDraft(any(), any()) } coAnswers { restore.await() }
+            coEvery { conversationRepository.saveDraft(any(), any(), any()) } just Runs
+            viewModel.loadMessages(testPeerHash)
+            advanceUntilIdle()
+            viewModel.onDraftTextChanged("new text")
+            restore.complete("old text")
+            viewModel.flushPendingDraft()
+            viewModel.loadMessages(testPeerHash)
+            advanceUntilIdle()
+            assertEquals("new text", viewModel.draftText.value)
+            coVerify(exactly = 1) { conversationRepository.saveDraft(testPeerHash, "new text", null) }
+            coVerify(exactly = 0) {
+                rnsLxmf.sendLxmfMessageWithMethod(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+            }
         }
 
     @Test

@@ -168,7 +168,7 @@ fun MessageDetailScreen(
 
                     // Delivery method card (only if available)
                     msg.deliveryMethod?.let { method ->
-                        val methodInfo = getDeliveryMethodInfo(method)
+                        val methodInfo = getDeliveryMethodInfo(method, msg.isFromMe)
                         MessageInfoCard(
                             icon = methodInfo.icon,
                             title = stringResource(R.string.message_detail_delivery_method),
@@ -210,7 +210,7 @@ fun MessageDetailScreen(
                     // those, so without this card the detail screen renders empty below
                     // the two timestamps.
                     msg.deliveryMethod?.let { method ->
-                        val methodInfo = getDeliveryMethodInfo(method)
+                        val methodInfo = getDeliveryMethodInfo(method, msg.isFromMe)
                         MessageInfoCard(
                             icon = methodInfo.icon,
                             title = stringResource(R.string.message_detail_delivery_method),
@@ -418,12 +418,28 @@ private fun getStatusInfo(status: String): StatusInfo =
                 text = stringResource(R.string.message_detail_status_pending),
                 subtitle = stringResource(R.string.message_detail_status_pending_sub),
             )
-        else ->
+        "retrying_propagated", "propagated" ->
+            StatusInfo(
+                icon = Icons.Default.Hub,
+                color = MaterialTheme.colorScheme.primary,
+                text = stringResource(
+                    if (status == "propagated") R.string.message_status_stored_on_relay else R.string.message_status_sending_to_relay,
+                ),
+                subtitle = stringResource(R.string.message_detail_unconfirmed),
+            )
+        "sent" ->
             StatusInfo(
                 icon = Icons.AutoMirrored.Filled.Send,
                 color = MaterialTheme.colorScheme.primary,
                 text = stringResource(R.string.message_detail_sent),
                 subtitle = stringResource(R.string.message_detail_status_sent_sub),
+            )
+        else ->
+            StatusInfo(
+                icon = Icons.Default.HourglassEmpty,
+                color = MaterialTheme.colorScheme.tertiary,
+                text = stringResource(R.string.message_detail_unconfirmed),
+                subtitle = stringResource(R.string.message_detail_status_pending_sub),
             )
     }
 
@@ -434,7 +450,7 @@ private data class DeliveryMethodInfo(
 )
 
 @Composable
-private fun getDeliveryMethodInfo(method: String): DeliveryMethodInfo =
+private fun getDeliveryMethodInfo(method: String, outgoing: Boolean): DeliveryMethodInfo =
     when (method) {
         "opportunistic" ->
             DeliveryMethodInfo(
@@ -452,7 +468,7 @@ private fun getDeliveryMethodInfo(method: String): DeliveryMethodInfo =
             DeliveryMethodInfo(
                 icon = Icons.Default.Hub,
                 text = stringResource(R.string.message_detail_method_propagated),
-                subtitle = stringResource(R.string.message_detail_method_propagated_sub),
+                subtitle = stringResource(if (outgoing) R.string.message_detail_relay_method else R.string.message_detail_method_propagated_sub),
             )
         else ->
             DeliveryMethodInfo(

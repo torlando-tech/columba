@@ -7,7 +7,7 @@ Node
     |-Node
     | IsTraversalGroup = 'true'
     | Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
-    | VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=0.0, reverseScrolling=false)'
+    | VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=26.0, reverseScrolling=false)'
     | Actions = [ScrollBy, ScrollByOffset]
     |  |-Node
     |  | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
@@ -17,13 +17,40 @@ Node
     |  | ImeAction = 'Default'
     |  | InputText = ''
     |  | IsEditable = 'true'
-    |  | Text = '[Name or 32-character hash]'
+    |  | Text = '[Name or 32-character address]'
     |  | TextSelectionRange = 'TextRange(0, 0)'
     |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
     |  | MergeDescendants = 'true'
     |  |-Node
-    |    Text = '[Type a name to filter announces, or paste a 32-character hex hash.]'
-    |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  | Text = '[Search people you’ve heard or paste their Reticulum address.]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |  | Text = '[Ways to connect]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |    IsContainer = 'true'
+    |    Shape = 'RoundedCornerShape(topStart = CornerSize(size = 16.0.dp), topEnd = CornerSize(size = 16.0.dp), bottomEnd = CornerSize(size = 16.0.dp), bottomStart = CornerSize(size = 16.0.dp))'
+    |     |-Node
+    |     | Focused = 'false'
+    |     | IsContainer = 'true'
+    |     | Shape = 'RectangleShape'
+    |     | Text = '[Scan their QR code]'
+    |     | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+    |     | MergeDescendants = 'true'
+    |     |-Node
+    |     | Focused = 'false'
+    |     | IsContainer = 'true'
+    |     | Shape = 'RectangleShape'
+    |     | Text = '[Share my address]'
+    |     | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+    |     | MergeDescendants = 'true'
+    |     |-Node
+    |       Focused = 'false'
+    |       IsContainer = 'true'
+    |       Shape = 'RectangleShape'
+    |       Text = '[My Contacts]'
+    |       Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+    |       MergeDescendants = 'true'
     |-Node
       IsTraversalGroup = 'true'
        |-Node

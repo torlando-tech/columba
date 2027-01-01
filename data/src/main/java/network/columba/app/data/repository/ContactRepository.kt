@@ -10,6 +10,7 @@ import network.columba.app.data.util.HashUtils.computeIdentityHash
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -32,6 +33,8 @@ class ContactRepository
         private val localIdentityDao: LocalIdentityDao,
         private val announceDao: AnnounceDao,
     ) {
+        fun observeActiveIdentityHash(): Flow<String?> = localIdentityDao.getActiveIdentity().map { it?.identityHash }
+
         /**
          * Get enriched contacts with data from announces and conversations for the active identity.
          * Combines contact data with network status and conversation info.
@@ -162,6 +165,7 @@ class ContactRepository
             destinationHash: String,
             publicKey: ByteArray,
             nickname: String? = null,
+            expectedOwner: String? = null,
         ): Result<Unit> {
             val normalizedHash = destinationHash.lowercase()
             return try {
@@ -170,6 +174,7 @@ class ContactRepository
                     localIdentityDao.getActiveIdentitySync()
                         ?: return Result.failure(IllegalStateException("No active identity found"))
 
+                check(expectedOwner == null || expectedOwner == activeIdentity.identityHash) { "Scanner identity changed" }
                 val contact =
                     ContactEntity(
                         destinationHash = normalizedHash,

@@ -472,7 +472,7 @@ fun MessagingScreen(
             scrollStates.getOrPut(activeThread ?: "main") { LazyListState() }
         }
 
-    var messageText by remember { mutableStateOf("") }
+    var messageText by remember(destinationHash) { mutableStateOf("") }
     // Track whether the initial draft has been restored to avoid overwriting user typing
     // Keyed to destinationHash so it resets when switching between conversations
     var draftRestored by remember(destinationHash) { mutableStateOf(false) }
@@ -1854,6 +1854,15 @@ fun MessagingScreen(
                     }
                 }
 
+                val latest = pagingItems.itemSnapshotList.firstOrNull()
+                val emptyChat = latest == null && currentConversationHash == destinationHash
+                val firstOutbound = latest?.takeIf { it.isFromMe && it.id == state.firstOutboundId }
+                if (firstOutbound != null && messageText.isBlank()) {
+                    FirstDeliveryHint(firstOutbound.status)
+                } else if (emptyChat && messageText.isNotBlank() && !isSending) {
+                    DraftHint(waitingForIdentity = state.myIdentityHash == null, connecting = conversationLinkState?.isEstablishing == true)
+                }
+
                 // Reply input bar (shown when replying to a message)
                 pendingReplyTo?.let { replyPreview ->
                     ReplyInputBar(
@@ -1909,6 +1918,7 @@ fun MessagingScreen(
                             .fillMaxWidth(),
                     messageText = messageText,
                     onMessageTextChange = {
+                        draftRestored = true
                         messageText = it
                         actions.onDraftTextChanged(it)
                     },
@@ -4078,4 +4088,40 @@ private fun ThreadHookPill(
             }
         }
     }
+}
+
+@Composable
+private fun DraftHint(waitingForIdentity: Boolean, connecting: Boolean) {
+    val label =
+        when {
+            waitingForIdentity -> R.string.first_delivery_waiting_identity
+            connecting -> R.string.first_delivery_connecting
+            else -> R.string.first_delivery_draft
+        }
+    DeliveryHintText(stringResource(label))
+}
+
+@Composable
+internal fun FirstDeliveryHint(status: String) {
+    val label =
+        when (status) {
+            "pending" -> R.string.first_delivery_queued
+            "sent" -> R.string.first_delivery_sent
+            "retrying_propagated" -> R.string.message_status_sending_to_relay
+            "propagated" -> R.string.first_delivery_relay
+            "delivered" -> R.string.message_detail_status_delivered
+            "failed" -> R.string.first_delivery_failed
+            else -> return
+        }
+    DeliveryHintText(stringResource(label))
+}
+
+@Composable
+private fun DeliveryHintText(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+    )
 }

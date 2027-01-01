@@ -92,7 +92,7 @@ class PeerSearchEngine(
      * destination, then wait for whichever announce lands.
      */
     fun searchNetwork(hash: String) {
-        if (!isHashQueryCurrent(hash)) return
+        if (!isHashQueryCurrent(hash) || searchJob?.isActive == true) return
         searchJob?.cancel()
         connectedInterfacesJob?.cancel()
         _uiState.update {
@@ -182,9 +182,9 @@ class PeerSearchEngine(
     ): PeerSearchQueryState =
         when {
             completedPathResults == null ->
-                PeerSearchQueryState.NetworkRequestFailed(hash, message = null)
+                PeerSearchQueryState.NetworkRequestFailed(hash, message = null, timedOut = target == PeerSearchTarget.LXMF_DELIVERY)
             completedPathResults.any { it.isSuccess } ->
-                PeerSearchQueryState.HashNotFound(hash, networkSearched = true)
+                PeerSearchQueryState.HashNotFound(hash, networkSearched = true, timedOut = target == PeerSearchTarget.LXMF_DELIVERY)
             else ->
                 PeerSearchQueryState.NetworkRequestFailed(hash, failureMessage(completedPathResults))
         }

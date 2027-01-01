@@ -649,6 +649,10 @@ class ConversationRepository
          */
         fun observeMessageById(messageId: String): Flow<MessageEntity?> = messageDao.observeMessageById(messageId)
 
+        /** Whether any sent or queued message exists for this identity. */
+        fun observeHasOutboundMessage(identityHash: String): Flow<Boolean> =
+            messageDao.observeHasOutboundMessage(identityHash)
+
         suspend fun updateMessageStatus(
             messageId: String,
             status: String,

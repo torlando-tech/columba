@@ -14,8 +14,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import network.columba.app.BuildConfig
-import network.columba.app.data.db.dao.MessageDao
 import network.columba.app.data.model.NotificationPrivacyLevel
+import network.columba.app.data.repository.ConversationRepository
 import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.notifications.NotificationHelper
 import network.columba.app.repository.ChatPromptPreferences
@@ -48,7 +48,7 @@ class ChatPromptViewModel
     @Inject
     constructor(
         private val identities: IdentityRepository,
-        messages: MessageDao,
+        private val conversations: ConversationRepository,
         private val settings: SettingsRepository,
         private val notifications: NotificationHelper,
         private val reporting: CrashReportManager,
@@ -62,7 +62,7 @@ class ChatPromptViewModel
                 .flatMapLatest { hash ->
                     if (hash == null) return@flatMapLatest flowOf(null)
                     combine(
-                        messages.observeHasOutboundMessage(hash).distinctUntilChanged(),
+                        conversations.observeHasOutboundMessage(hash).distinctUntilChanged(),
                         settings.chatPromptPreferences(hash),
                     ) { used, prefs ->
                         if (used && prefs.completed) ChatOpportunity(hash, prefs) else null

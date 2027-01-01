@@ -16,9 +16,9 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import network.columba.app.BuildConfig
-import network.columba.app.data.db.dao.MessageDao
 import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.data.model.NotificationPrivacyLevel
+import network.columba.app.data.repository.ConversationRepository
 import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.notifications.NotificationHelper
 import network.columba.app.repository.ChatPromptPreferences
@@ -39,7 +39,7 @@ class ChatPromptViewModelTest {
     private val identity = mockk<LocalIdentityEntity> { every { identityHash } returns "a" }
     private val active = MutableStateFlow<LocalIdentityEntity?>(identity)
     private val identities = mockk<IdentityRepository>()
-    private val messages = mockk<MessageDao>()
+    private val conversations = mockk<ConversationRepository>()
     private val settings = mockk<SettingsRepository>(relaxUnitFun = true)
     private val helper = mockk<NotificationHelper>(relaxUnitFun = true)
     private val reporting = mockk<CrashReportManager>(relaxUnitFun = true)
@@ -52,9 +52,9 @@ class ChatPromptViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         every { identities.activeIdentity } returns active
         coEvery { identities.getActiveIdentitySync() } coAnswers { active.value }
-        every { messages.observeHasOutboundMessage("a") } returns used
+        every { conversations.observeHasOutboundMessage("a") } returns used
         every { settings.chatPromptPreferences("a") } returns options
-        model = ChatPromptViewModel(identities, messages, settings, helper, reporting)
+        model = ChatPromptViewModel(identities, conversations, settings, helper, reporting)
     }
 
     @After
@@ -71,7 +71,7 @@ class ChatPromptViewModelTest {
                 assertNull(awaitItem())
                 used.value = true
                 assertEquals("a", awaitItem()?.hash)
-                every { messages.observeHasOutboundMessage("b") } returns flowOf(false)
+                every { conversations.observeHasOutboundMessage("b") } returns flowOf(false)
                 every { settings.chatPromptPreferences("b") } returns flowOf(prefs)
                 active.value = mockk { every { identityHash } returns "b" }
                 assertNull(awaitItem())

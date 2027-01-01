@@ -60,7 +60,7 @@ data class TransportInterfaceInfo(
     val name: String,
     val type: String,
     val isOnline: Boolean,
-    val canSend: Boolean,
+    val canSend: Boolean?,
     val parentName: String?,
     val rxBytes: Long = 0,
     val txBytes: Long = 0,

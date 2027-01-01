@@ -60,6 +60,7 @@ fun NetworkStatusBottomSheet(
     onManageInterfaces: () -> Unit = {},
     onManageRelays: () -> Unit = {},
     onConnectionDiagnostics: () -> Unit = {},
+    manageInterfacesEnabled: Boolean = true,
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -266,7 +267,7 @@ fun NetworkStatusBottomSheet(
                     value = formatTimestamp(timestamp),
                 )
             }
-            state.nextCheckAtMs?.let { timestamp ->
+            state.nextCheckAtMs?.takeIf { state.status != OfflineMessagesStatus.CHECKING }?.let { timestamp ->
                 NetworkStatusDetailRow(
                     label = stringResource(R.string.network_status_next_check),
                     value = formatTimestamp(timestamp),
@@ -283,8 +284,16 @@ fun NetworkStatusBottomSheet(
             TextButton(
                 onClick = onManageInterfaces,
                 modifier = Modifier.fillMaxWidth(),
+                enabled = manageInterfacesEnabled,
             ) {
                 Text(text = stringResource(R.string.network_status_manage_connections))
+            }
+            if (!manageInterfacesEnabled) {
+                Text(
+                    text = stringResource(R.string.settings_network_interfaces_shared_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             TextButton(
                 onClick = onManageRelays,
@@ -325,7 +334,7 @@ private fun NetworkStatusConnectionRow(
             !liveStatusAvailable || online == null -> ConnectionStatus.UNKNOWN
             online == true && live != null && isListening && peerCount == 0 && !hasActivity ->
                 ConnectionStatus.LISTENING
-            online == true && live != null && isTcp && !live.canSend ->
+            online == true && live != null && isTcp && live.canSend == false ->
                 ConnectionStatus.DISCONNECTED
             online == true && live != null && (peerCount > 0 || hasActivity) ->
                 ConnectionStatus.CONNECTED
@@ -485,6 +494,7 @@ private fun readinessText(readiness: NetworkReadiness): StatusText =
 private fun offlineMessageText(state: NetworkStatusUiState): StatusText {
     val effectiveStatus =
         when {
+            state.status == OfflineMessagesStatus.CHECKING -> OfflineMessagesStatus.CHECKING
             state.status == OfflineMessagesStatus.DISABLED -> OfflineMessagesStatus.DISABLED
             state.coolingDown -> OfflineMessagesStatus.COOLDOWN
             state.status == OfflineMessagesStatus.UNKNOWN && state.autoRetrieveEnabled == false ->

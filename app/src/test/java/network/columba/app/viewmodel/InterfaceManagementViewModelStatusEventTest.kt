@@ -169,11 +169,8 @@ class InterfaceManagementViewModelStatusEventTest {
     @Test
     fun `refreshExternalPendingChanges surfaces wizard changes on Python backend`() =
         runTest {
-            every { configManager.consumePendingChanges() } returnsMany
-                listOf(
-                    PendingInterfaceChanges(),
-                    PendingInterfaceChanges(hasPendingChanges = true, interfaceIds = setOf(42)),
-                )
+            every { configManager.consumePendingChanges() } returns
+                PendingInterfaceChanges(hasPendingChanges = true, interfaceIds = setOf(42))
             every { rnsBackend.capabilities } returns
                 MutableStateFlow(
                     BackendCapabilities.UNKNOWN.copy(
@@ -192,12 +189,13 @@ class InterfaceManagementViewModelStatusEventTest {
             viewModel.presentation.setResumed(this, true)
             advanceUntilIdle()
             assertFalse(viewModel.state.value.hasPendingChanges)
+            verify(exactly = 0) { configManager.consumePendingChanges() }
 
             viewModel.refreshExternalPendingChanges()
 
             assertTrue(viewModel.state.value.hasPendingChanges)
             assertEquals(setOf(42L), viewModel.state.value.pendingInterfaceIds)
-            verify(exactly = 2) { configManager.consumePendingChanges() }
+            verify(exactly = 1) { configManager.consumePendingChanges() }
         }
 
     @Test

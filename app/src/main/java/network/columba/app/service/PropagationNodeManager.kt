@@ -35,6 +35,7 @@ import network.columba.app.domain.scheduling.WALL_CLOCK_RECHECK_BOUND_MS
 import network.columba.app.viewmodel.UiMessage
 import network.columba.app.viewmodel.toUiMessage
 import java.time.Clock
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.cancelAndJoin
@@ -194,6 +195,11 @@ class PropagationNodeManager
         // Emits results only for manually triggered syncs (not periodic syncs)
         private val _manualSyncResult = MutableSharedFlow<SyncResult>()
         val manualSyncResult: SharedFlow<SyncResult> = _manualSyncResult.asSharedFlow()
+
+        // Attempt-scoped progress and results for projections that can change relay/identity.
+        private val _syncAttemptUpdates = MutableStateFlow<SyncAttemptUpdate?>(null)
+        val syncAttemptUpdates: StateFlow<SyncAttemptUpdate?> = _syncAttemptUpdates.asStateFlow()
+        private val syncAttemptIds = AtomicLong()
 
         // Sync progress for UI updates (loading spinner, status page)
         private val _syncProgress = MutableStateFlow<SyncProgress>(SyncProgress.Idle)
@@ -1359,29 +1365,73 @@ class PropagationNodeManager
         private fun executeSync(manual: Boolean, scheduled: Boolean, expected: String? = null) {
             if (!_isSyncing.compareAndSet(false, true)) return
             _syncProgress.value = SyncProgress.Starting
+            val attemptId = syncAttemptIds.incrementAndGet()
             val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                var attempt: SyncAttempt? = null
                 var preferredFailure: Pair<String, PropagationState>? = null
                 val result = try {
-                    retrieve(scheduled, expected) { hash, state -> preferredFailure = hash to state }
+                    val currentAttempt =
+                        SyncAttempt(
+                            id = attemptId,
+                            identity = contactRepository.activeIdentityHash(),
+                            relayHash = expected ?: currentRelayHashFromDb(),
+                            manual = manual,
+                        )
+                    attempt = currentAttempt
+                    publishSyncProgress(currentAttempt, SyncProgress.Starting)
+                    retrieve(scheduled, expected, currentAttempt) { hash, state ->
+                        preferredFailure = hash to state
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (e: Exception) {
                     Log.w(TAG, "Propagation retrieval failed", e)
                     SyncResult.Error(e.toUiMessage(R.string.error_unknown))
                 } finally {
-                    if (_syncProgress.value !is SyncProgress.Complete) _syncProgress.value = SyncProgress.Idle
+                    val finalProgress =
+                        if (_syncProgress.value is SyncProgress.Complete) {
+                            _syncProgress.value
+                        } else {
+                            SyncProgress.Idle
+                        }
+                    publishSyncProgress(attempt, finalProgress)
                     _isSyncing.value = false
                 }
                 // The preferred writer can immediately start a new retrieval on its replacement.
                 preferredFailure?.let { (hash, state) -> recordSyncFailureAndScheduleRetry(hash, state) }
                 if (manual) _manualSyncResult.emit(result)
+                attempt?.let { currentAttempt ->
+                    val finalProgress =
+                        if (_syncProgress.value is SyncProgress.Complete) {
+                            _syncProgress.value
+                        } else {
+                            SyncProgress.Idle
+                        }
+                    _syncAttemptUpdates.value =
+                        SyncAttemptUpdate(
+                            attempt = currentAttempt,
+                            progress = finalProgress,
+                            result = if (manual) result else null,
+                        )
+                }
             }
             retrievalJob = job
+        }
+
+        private suspend fun publishSyncProgress(
+            attempt: SyncAttempt?,
+            progress: SyncProgress,
+        ) {
+            _syncProgress.value = progress
+            if (attempt != null) {
+                _syncAttemptUpdates.value = SyncAttemptUpdate(attempt, progress)
+            }
         }
 
         private suspend fun retrieve(
             scheduled: Boolean,
             expected: String?,
+            attempt: SyncAttempt,
             preferredFailure: (String, PropagationState) -> Unit,
         ): SyncResult {
             val identity = contactRepository.activeIdentityHash() ?: return SyncResult.NoRelay
@@ -1390,14 +1440,14 @@ class PropagationNodeManager
             val excluded = automaticExclusions()
             return when {
                 excluded != null && (excluded.isNotEmpty() || current == null || !preferredPropagationNodeRepository.contains(current)) ->
-                    recoverAutomaticRelay(identity, current, scheduled, excluded)
+                    recoverAutomaticRelay(identity, current, scheduled, excluded, attempt)
                 current == null -> SyncResult.NoRelay
                 else -> {
-                    val state = requestAndPoll(current, identity)
+                    val state = requestAndPoll(current, identity, attempt = attempt)
                     when {
                         contactRepository.activeIdentityHash() != identity -> SyncResult.NoRelay
                         state == null -> SyncResult.Timeout
-                        state.stateName == "complete" -> completeSync(current, state.messagesReceived)
+                        state.stateName == "complete" -> completeSync(current, state.messagesReceived, attempt)
                         else -> syncFailure(state).also { preferredFailure(current, state) }
                     }
                 }
@@ -1417,6 +1467,7 @@ class PropagationNodeManager
             initial: String?,
             scheduled: Boolean,
             excluded: Set<String>,
+            attempt: SyncAttempt,
         ): SyncResult {
             val tried = mutableSetOf<String>()
             var result: SyncResult = SyncResult.NoRelay
@@ -1427,7 +1478,15 @@ class PropagationNodeManager
                 val candidate = if (useCurrent) null else bestCandidate(tried + excluded, history) ?: break
                 val hash = candidate?.destinationHash ?: requireNotNull(initial)
                 tried.add(hash)
-                val state = requestAndPoll(hash, identity, initial, candidate, excluded)
+                val state =
+                    requestAndPoll(
+                        hash,
+                        identity,
+                        initial,
+                        candidate,
+                        excluded,
+                        attempt = attempt,
+                    )
                 currentCoroutineContext().ensureActive()
                 val success = state?.stateName == "complete"
                 if (!ownsAutomaticRelay(identity, if (success) hash else initial, excluded)) {
@@ -1436,7 +1495,7 @@ class PropagationNodeManager
                 settingsRepository.saveAutomaticRelayHealth(
                     AutomaticRelayHealth.result(identity, hash, nowMs(), history[hash], state),
                 )
-                if (state?.stateName == "complete") return completeSync(hash, state.messagesReceived)
+                if (state?.stateName == "complete") return completeSync(hash, state.messagesReceived, attempt)
                 result = if (state == null) SyncResult.Timeout else syncFailure(state)
             }
             return result
@@ -1452,12 +1511,13 @@ class PropagationNodeManager
             expected: String? = hash,
             candidate: Announce? = null,
             excluded: Set<String>? = null,
+            attempt: SyncAttempt? = null,
         ): PropagationState? = routerMutex.withLock {
             check(contactRepository.activeIdentityHash() == identity && currentRelayHashFromDb() == expected)
             if (excluded != null) check(ownsAutomaticRelay(identity, expected, excluded))
             rnsLxmf.setOutboundPropagationNode(HexCodec.decodeChunkedPadded(hash)).getOrThrow()
             try {
-                val state = runTransfer()
+                val state = runTransfer(attempt)
                 if (candidate != null && state?.stateName == "complete") {
                     checkNotNull(commitCandidate(identity, expected, candidate) {
                         ownsAutomaticRelay(identity, expected, requireNotNull(excluded))
@@ -1475,11 +1535,11 @@ class PropagationNodeManager
         }
 
         // Shared progress replays terminal states without an attempt ID. Only use fresh reads.
-        private suspend fun runTransfer(): PropagationState? {
+        private suspend fun runTransfer(attempt: SyncAttempt?): PropagationState? {
             var terminal: PropagationState? = null
             try {
                 terminal = withTimeoutOrNull(syncTimeoutMs) {
-                    pollUntilTerminal(rnsLxmf.requestMessagesFromPropagationNode().getOrThrow())
+                    pollUntilTerminal(rnsLxmf.requestMessagesFromPropagationNode().getOrThrow(), attempt)
                 }
                 return terminal
             } finally {
@@ -1489,7 +1549,10 @@ class PropagationNodeManager
             }
         }
 
-        private suspend fun pollUntilTerminal(initial: PropagationState): PropagationState? {
+        private suspend fun pollUntilTerminal(
+            initial: PropagationState,
+            attempt: SyncAttempt?,
+        ): PropagationState? {
             var idlePolls = 0
             var state = initial
             while (state.stateName != "complete" && !PropagationFailureReason.isUnreachable(state)) {
@@ -1497,16 +1560,20 @@ class PropagationNodeManager
                 // startup grace period but never translate an idle snapshot into success.
                 idlePolls = if (state.state == PropagationState.STATE_IDLE) idlePolls + 1 else 0
                 if (idlePolls > 6) return null
-                _syncProgress.value = SyncProgress.InProgress(state.stateName, state.progress)
+                publishSyncProgress(attempt, SyncProgress.InProgress(state.stateName, state.progress))
                 delay(500L)
                 state = rnsLxmf.getPropagationState().getOrThrow()
             }
             return state
         }
 
-        private suspend fun completeSync(hash: String, received: Int): SyncResult {
+        private suspend fun completeSync(
+            hash: String,
+            received: Int,
+            attempt: SyncAttempt? = null,
+        ): SyncResult {
             if (received > 0) {
-                _syncProgress.value = SyncProgress.Complete
+                publishSyncProgress(attempt, SyncProgress.Complete)
                 scope.launch {
                     delay(2_000)
                     _syncProgress.compareAndSet(SyncProgress.Complete, SyncProgress.Idle)
@@ -1533,14 +1600,34 @@ class PropagationNodeManager
                 }
             if (state == null) {
                 Log.w(TAG, "Timed out waiting for relay state to load from database")
-                if (!silent) _manualSyncResult.emit(SyncResult.Error(UiMessage.Text(R.string.propagation_relay_config_unavailable)))
+                if (!silent) {
+                    emitManualResultWithoutAttempt(
+                        SyncResult.Error(UiMessage.Text(R.string.propagation_relay_config_unavailable)),
+                        relayHash = null,
+                    )
+                }
                 return null
             }
             val relay = (state as RelayLoadState.Loaded).relay
             if (relay == null) {
                 Log.d(TAG, "No relay configured, cannot sync")
-                if (!silent) _manualSyncResult.emit(SyncResult.NoRelay)
+                if (!silent) emitManualResultWithoutAttempt(SyncResult.NoRelay, relayHash = null)
             }
             return relay
+        }
+
+        private suspend fun emitManualResultWithoutAttempt(
+            result: SyncResult,
+            relayHash: String?,
+        ) {
+            val attempt =
+                SyncAttempt(
+                    id = syncAttemptIds.incrementAndGet(),
+                    identity = contactRepository.activeIdentityHash(),
+                    relayHash = relayHash,
+                    manual = true,
+                )
+            _syncAttemptUpdates.value = SyncAttemptUpdate(attempt, SyncProgress.Idle, result)
+            _manualSyncResult.emit(result)
         }
     }

@@ -44,6 +44,8 @@ data class ChatsScreenFixture(
     val manualSyncResult: Flow<SyncResult> = emptyFlow(),
     val networkStatusState: NetworkStatusUiState = NetworkStatusUiState(),
     val interfaceManagementState: InterfaceManagementState = InterfaceManagementState(),
+    val isSharedInstance: Boolean = false,
+    val sharedInstanceOnline: Boolean = true,
 ) {
     /**
      * Deterministic recomposition trigger the rendered composition reads; see
@@ -121,6 +123,8 @@ data class ChatsScreenFixture(
             syncProgress = SyncProgress.Idle,
             networkStatusState = networkStatusState,
             interfaceManagementState = interfaceManagementState,
+            isSharedInstance = isSharedInstance,
+            sharedInstanceOnline = sharedInstanceOnline,
             isTransportEnabled = false,
             threadsEnabled = threadsEnabled,
             expandedCards = expandedCards,

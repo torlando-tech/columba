@@ -160,6 +160,8 @@ fun ChatsScreen(
     syncProgress: SyncProgress = SyncProgress.Idle,
     networkStatusState: NetworkStatusUiState = NetworkStatusUiState(),
     interfaceManagementState: InterfaceManagementState = InterfaceManagementState(),
+    isSharedInstance: Boolean = false,
+    sharedInstanceOnline: Boolean = true,
     draftsMap: Map<String, String> = emptyMap(),
     isTransportEnabled: Boolean = false,
     threadsEnabled: Boolean = false,
@@ -792,6 +794,7 @@ fun ChatsScreen(
             NetworkStatusBottomSheet(
                 state = networkStatusState,
                 interfaceState = interfaceManagementState,
+                manageInterfacesEnabled = !(isSharedInstance && sharedInstanceOnline),
                 sheetState = networkStatusSheetState,
                 onDismiss = { showNetworkStatusSheet = false },
                 onCheckNow = onSyncNow,

@@ -37,6 +37,8 @@ internal fun ChatsBinding(
     mapViewModel: MapViewModel,
     displayName: String,
     identityViewModel: IdentityViewModel,
+    isSharedInstance: Boolean = false,
+    sharedInstanceOnline: Boolean = true,
 ) {
     val context = LocalContext.current
     val chatsViewModel: ChatsViewModel = hiltViewModel()
@@ -134,6 +136,8 @@ internal fun ChatsBinding(
         },
         voiceOnly = voiceOnly,
         chatsState = chatsState,
+        isSharedInstance = isSharedInstance,
+        sharedInstanceOnline = sharedInstanceOnline,
         searchQuery = searchQuery,
         voiceSearchQuery = voiceSearchQuery,
         selectedSegment = selectedSegment,

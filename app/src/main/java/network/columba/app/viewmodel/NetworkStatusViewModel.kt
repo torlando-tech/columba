@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
@@ -26,6 +25,8 @@ import network.columba.app.rns.api.model.NetworkStatus
 import network.columba.app.service.PropagationNodeManager
 import network.columba.app.service.RelayInfo
 import network.columba.app.service.RelayLoadState
+import network.columba.app.service.SyncAttempt
+import network.columba.app.service.SyncAttemptUpdate
 import network.columba.app.service.SyncProgress
 import network.columba.app.service.SyncResult
 
@@ -46,13 +47,32 @@ private data class NetworkStatusSnapshot(
     val evidence: RelayEvidence,
     val syncProgress: SyncProgress,
     val networkStatus: NetworkStatus,
+    val manualResult: SyncResult?,
 )
 
-private sealed interface ManualSyncEvent {
-    data class Result(val result: SyncResult) : ManualSyncEvent
+private data class ManualProjection(
+    val context: NetworkStatusContext? = null,
+    val progress: SyncProgress = SyncProgress.Idle,
+    val result: SyncResult? = null,
+)
 
-    data class Progress(val active: Boolean) : ManualSyncEvent
+private sealed interface ManualProjectionEvent {
+    data class Context(val value: NetworkStatusContext) : ManualProjectionEvent
+
+    data class Update(val value: SyncAttemptUpdate) : ManualProjectionEvent
 }
+
+private data class ManualProjectionInput(
+    val context: NetworkStatusContext,
+    val update: SyncAttemptUpdate?,
+)
+
+private data class ManualProjectionState(
+    val projection: ManualProjection = ManualProjection(),
+    val generation: Long = 0L,
+    val latestAttemptId: Long? = null,
+    val attemptGenerations: Map<Long, Long> = emptyMap(),
+)
 
 /** Read-only projection of the existing retrieval owner's identity and relay evidence. */
 @HiltViewModel
@@ -71,19 +91,49 @@ class NetworkStatusViewModel @Inject constructor(
             }
             .distinctUntilChanged()
 
+    private val manualProjection: StateFlow<ManualProjection> =
+        combine(
+            context,
+            propagationNodeManager.syncAttemptUpdates,
+        ) { currentContext, update -> ManualProjectionInput(currentContext, update) }
+            .scan(ManualProjectionState()) { state, input ->
+                val contextState =
+                    if (state.projection.context == input.context) {
+                        state
+                    } else {
+                        reduceManualProjectionEvent(
+                            state,
+                            ManualProjectionEvent.Context(input.context),
+                        )
+                    }
+                input.update?.let { update ->
+                    reduceManualProjectionEvent(
+                        contextState,
+                        ManualProjectionEvent.Update(update),
+                    )
+                } ?: contextState
+            }.map { it.projection }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = ManualProjection(),
+            )
+
     val state: StateFlow<NetworkStatusUiState> =
         context.flatMapLatest { relayContext ->
-            val snapshot =
-                combine(
-                    relayEvidence(relayContext),
-                    propagationNodeManager.syncProgress,
-                    rnsCore.networkStatus,
-                ) { evidence, progress, networkStatus ->
-                    NetworkStatusSnapshot(evidence, progress, networkStatus)
-                }
-            combine(snapshot, manualResults()) { current, manualResult ->
-                project(relayContext, current, manualResult)
-            }
+            combine(
+                relayEvidence(relayContext),
+                manualProjection,
+                rnsCore.networkStatus,
+            ) { evidence, manual, networkStatus ->
+                val currentManual = manual.takeIf { it.context == relayContext }
+                NetworkStatusSnapshot(
+                    evidence = evidence,
+                    syncProgress = currentManual?.progress ?: SyncProgress.Idle,
+                    networkStatus = networkStatus,
+                    manualResult = currentManual?.result,
+                )
+            }.map { snapshot -> project(relayContext, snapshot) }
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000L),
@@ -112,30 +162,90 @@ class NetworkStatusViewModel @Inject constructor(
         }
     }
 
-    /**
-     * Manual results are transient evidence. A new retrieval clears the previous result so an
-     * older success cannot mask a later automatic failure; each identity/relay context also
-     * starts with no manual result.
-     */
-    private fun manualResults(): Flow<SyncResult?> {
-        val events: Flow<ManualSyncEvent> =
-            merge(
-                propagationNodeManager.manualSyncResult.map { ManualSyncEvent.Result(it) },
-                propagationNodeManager.syncProgress.map { progress ->
-                    ManualSyncEvent.Progress(
-                        progress is SyncProgress.Starting || progress is SyncProgress.InProgress,
+    private fun reduceManualProjectionEvent(
+        state: ManualProjectionState,
+        event: ManualProjectionEvent,
+    ): ManualProjectionState =
+        when (event) {
+            is ManualProjectionEvent.Context ->
+                ManualProjectionState(
+                    projection = ManualProjection(context = event.value),
+                    generation = state.generation + 1,
+                    attemptGenerations = state.attemptGenerations,
+                )
+
+            is ManualProjectionEvent.Update -> {
+                val currentContext = state.projection.context
+                if (currentContext == null || currentContext.relayState !is RelayLoadState.Loaded) {
+                    return state
+                }
+                val attempt = event.value.attempt
+                val matches = attemptMatches(currentContext, attempt)
+                val previousGeneration = state.attemptGenerations[attempt.id]
+                val accepted = isAttemptAccepted(state, attempt, matches, previousGeneration)
+                val attemptGenerations =
+                    updatedAttemptGenerations(state, attempt, matches, previousGeneration)
+                if (!accepted) {
+                    state.copy(attemptGenerations = attemptGenerations)
+                } else {
+                    val active = event.value.progress.isActive()
+                    state.copy(
+                        projection =
+                            state.projection.copy(
+                                progress = event.value.progress,
+                                result =
+                                    when {
+                                        event.value.result != null -> event.value.result
+                                        active -> null
+                                        else -> state.projection.result
+                                    },
+                            ),
+                        latestAttemptId = attempt.id,
+                        attemptGenerations = attemptGenerations,
                     )
-                },
-            )
-        return events
-            .scan<ManualSyncEvent, SyncResult?>(null) { current, event ->
-                when (event) {
-                    is ManualSyncEvent.Result -> event.result
-                    is ManualSyncEvent.Progress -> if (event.active) null else current
                 }
             }
-            .onStart { emit(null) }
+        }
+
+    private fun isAttemptAccepted(
+        state: ManualProjectionState,
+        attempt: SyncAttempt,
+        matches: Boolean,
+        previousGeneration: Long?,
+    ): Boolean =
+        matches &&
+            when {
+                previousGeneration == null -> true
+                previousGeneration != state.generation -> false
+                else -> state.latestAttemptId == attempt.id
+            }
+
+    private fun updatedAttemptGenerations(
+        state: ManualProjectionState,
+        attempt: SyncAttempt,
+        matches: Boolean,
+        previousGeneration: Long?,
+    ): Map<Long, Long> =
+        when {
+            previousGeneration == null && matches ->
+                state.attemptGenerations.mapValues { (id, generation) ->
+                    if (generation == state.generation && id != attempt.id) -1L else generation
+                } + (attempt.id to state.generation)
+            previousGeneration == null -> state.attemptGenerations + (attempt.id to -1L)
+            else -> state.attemptGenerations
+        }
+
+    private fun attemptMatches(
+        context: NetworkStatusContext,
+        attempt: SyncAttempt,
+    ): Boolean {
+        val relayState = context.relayState as? RelayLoadState.Loaded ?: return false
+        return context.identity == attempt.identity &&
+            relayState.relay?.destinationHash == attempt.relayHash
     }
+
+    private fun SyncProgress.isActive(): Boolean =
+        this is SyncProgress.Starting || this is SyncProgress.InProgress
 
     private data class RelayOutcome(
         val failure: RelayFailure,
@@ -196,6 +306,7 @@ class NetworkStatusViewModel @Inject constructor(
         health: AutomaticRelayHealth?,
         manualResult: SyncResult?,
         now: Long,
+        checking: Boolean,
     ): RelayOutcome {
         val useHealthResult = manualResult == null || manualResult is SyncResult.NoRelay
         val failure =
@@ -204,11 +315,13 @@ class NetworkStatusViewModel @Inject constructor(
             } else {
                 manualFailure(manualResult) ?: RelayFailure.NONE
             }
-        val nextCheckAtMs = scheduledNextCheck(health, useHealthResult, now)
+        val nextCheckAtMs =
+            if (checking) null else scheduledNextCheck(health, useHealthResult, now)
         return RelayOutcome(
             failure = failure,
             nextCheckAtMs = nextCheckAtMs,
-            coolingDown = isCoolingDown(health, useHealthResult, nextCheckAtMs, now),
+            coolingDown =
+                !checking && isCoolingDown(health, useHealthResult, nextCheckAtMs, now),
         )
     }
 
@@ -223,8 +336,8 @@ class NetworkStatusViewModel @Inject constructor(
     ): OfflineMessagesStatus =
         when {
             context.identity == null -> OfflineMessagesStatus.UNKNOWN
-            !evidence.autoRetrieveEnabled -> OfflineMessagesStatus.DISABLED
             checking -> OfflineMessagesStatus.CHECKING
+            !evidence.autoRetrieveEnabled -> OfflineMessagesStatus.DISABLED
             context.relayState is RelayLoadState.Loading -> OfflineMessagesStatus.UNKNOWN
             manualResult is SyncResult.Success -> OfflineMessagesStatus.SUCCESS
             manualResult is SyncResult.Timeout || manualResult is SyncResult.Error ->
@@ -263,16 +376,14 @@ class NetworkStatusViewModel @Inject constructor(
     private fun project(
         context: NetworkStatusContext,
         snapshot: NetworkStatusSnapshot,
-        manualResult: SyncResult?,
     ): NetworkStatusUiState {
         val evidence = snapshot.evidence
         val relay = currentRelay(context)
         val health = currentHealth(context, evidence, relay)
         val now = timeProvider.millis()
-        val outcome = relayOutcome(health, manualResult, now)
-        val checking =
-            snapshot.syncProgress is SyncProgress.Starting ||
-                snapshot.syncProgress is SyncProgress.InProgress
+        val manualResult = snapshot.manualResult
+        val checking = snapshot.syncProgress.isActive()
+        val outcome = relayOutcome(health, manualResult, now, checking)
         val status =
             offlineStatus(
                 context = context,

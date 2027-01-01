@@ -3,6 +3,8 @@ package network.columba.app.ui.screens
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -52,6 +54,35 @@ class ChatsNetworkStatusTest {
         composeRule.onNodeWithText("Offline messages").performScrollTo().performClick()
 
         assertEquals(1, manageRelaysCount)
+    }
+
+    @Test
+    fun sharedInstanceDisablesManageConnections() {
+        composeRule.setContent {
+            ChatsScreenFixture(isSharedInstance = true, sharedInstanceOnline = true).Render()
+        }
+
+        composeRule.onNodeWithContentDescription("Open network status").performClick()
+        composeRule.onNodeWithText("Manage connections")
+            .performScrollTo()
+            .assertIsNotEnabled()
+    }
+
+    @Test
+    fun ownInstanceAfterSharedFallbackEnablesManageConnections() {
+        var manageInterfacesCount = 0
+        composeRule.setContent {
+            ChatsScreenFixture(isSharedInstance = true, sharedInstanceOnline = false)
+                .Render(onManageInterfaces = { manageInterfacesCount++ })
+        }
+
+        composeRule.onNodeWithContentDescription("Open network status").performClick()
+        composeRule.onNodeWithText("Manage connections")
+            .performScrollTo()
+            .assertIsEnabled()
+            .performClick()
+
+        assertEquals(1, manageInterfacesCount)
     }
 
     @Test

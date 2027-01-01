@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -218,6 +219,36 @@ class NetworkStatusBottomSheetTest {
     }
 
     @Test
+    fun `online tcp client with unknown send state stays connected`() {
+        render(
+            interfaceState =
+                InterfaceManagementState(
+                    interfaces = listOf(entity("Remote TCP", "TCPClient")),
+                    isLoading = false,
+                    interfaceOnlineStatus = mapOf("Remote TCP" to true),
+                    transportInterfaces =
+                        listOf(
+                            transport(
+                                name = "Remote TCP",
+                                type = "TCPClientInterface",
+                                online = true,
+                                canSend = null,
+                                rxBytes = 10,
+                            ),
+                        ),
+                ),
+        )
+
+        composeRule.onNodeWithText("Remote TCP").scrollableAssertIsDisplayed()
+        composeRule
+            .onNodeWithText(string(R.string.network_status_connected))
+            .scrollableAssertIsDisplayed()
+        composeRule
+            .onAllNodesWithText(string(R.string.network_status_tcp_disconnected))
+            .assertCountEquals(0)
+    }
+
+    @Test
     fun `online tcp client that cannot send is disconnected not listening`() {
         render(
             interfaceState =
@@ -244,6 +275,31 @@ class NetworkStatusBottomSheetTest {
         composeRule
             .onAllNodesWithText(string(R.string.network_status_listening_no_peers))
             .assertCountEquals(0)
+    }
+
+    @Test
+    fun `active check overrides cooldown and hides next check`() {
+        render(
+            state =
+                networkState(
+                    status = OfflineMessagesStatus.CHECKING,
+                    coolingDown = true,
+                    nextCheckAtMs = 4_000_000_000_000L,
+                ),
+        )
+        composeRule.onNodeWithText(string(R.string.network_status_offline_checking)).scrollableAssertIsDisplayed()
+        composeRule.onAllNodesWithText(string(R.string.network_status_offline_cooldown)).assertCountEquals(0)
+        composeRule.onAllNodesWithText(string(R.string.network_status_next_check)).assertCountEquals(0)
+    }
+
+    @Test
+    fun `manage connections can be disabled for a shared instance`() {
+        render(manageInterfacesEnabled = false)
+
+        composeRule
+            .onNodeWithText(string(R.string.network_status_manage_connections))
+            .performScrollTo()
+            .assertIsNotEnabled()
     }
 
     @Test
@@ -278,10 +334,12 @@ class NetworkStatusBottomSheetTest {
         assertIsDisplayed()
     }
 
+    @Suppress("LongParameterList")
     @OptIn(ExperimentalMaterial3Api::class)
     private fun render(
         state: NetworkStatusUiState = networkState(),
         interfaceState: InterfaceManagementState = InterfaceManagementState(isLoading = false),
+        manageInterfacesEnabled: Boolean = true,
         onDismiss: () -> Unit = {},
         onCheckNow: () -> Unit = {},
         onManageInterfaces: () -> Unit = {},
@@ -293,6 +351,7 @@ class NetworkStatusBottomSheetTest {
                 NetworkStatusBottomSheet(
                     state = state,
                     interfaceState = interfaceState,
+                    manageInterfacesEnabled = manageInterfacesEnabled,
                     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
                     onDismiss = onDismiss,
                     onCheckNow = onCheckNow,
@@ -353,7 +412,7 @@ class NetworkStatusBottomSheetTest {
         name: String,
         type: String,
         online: Boolean,
-        canSend: Boolean = online,
+        canSend: Boolean? = online,
         rxBytes: Long = 0,
         txBytes: Long = 0,
         parentName: String? = null,

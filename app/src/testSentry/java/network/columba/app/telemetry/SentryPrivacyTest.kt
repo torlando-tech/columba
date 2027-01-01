@@ -1,6 +1,10 @@
 package network.columba.app.telemetry
 
+import android.app.ActivityManager
 import android.app.Application
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
 import com.sun.net.httpserver.HttpServer
 import io.mockk.every
 import io.mockk.mockk
@@ -14,7 +18,6 @@ import io.sentry.SentryEnvelopeHeader
 import io.sentry.SentryEnvelopeItem
 import io.sentry.SentryEvent
 import io.sentry.SentryOptions
-import io.sentry.android.core.AnrIntegration
 import io.sentry.android.core.SentryAndroidOptions
 import io.sentry.cache.EnvelopeCache
 import io.sentry.protocol.SentryException
@@ -39,17 +42,25 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowActivityManager
+import org.robolectric.shadows.ShadowSystemClock
+import org.robolectric.util.ReflectionHelpers.getField
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.StringReader
 import java.net.InetSocketAddress
 import java.nio.file.Files
+import java.time.Duration
 import java.util.Date
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.GZIPInputStream
 
 @RunWith(RobolectricTestRunner::class)
@@ -739,45 +750,97 @@ class SentryPrivacyTest {
         assertEquals(expected, second.timestamp.time)
     }
 
+    @Implements(ActivityManager::class)
+    class AnrActivityManager : ShadowActivityManager() {
+        val checks = AtomicInteger()
+
+        @Volatile
+        var blocked = false
+
+        @Implementation
+        fun getProcessesInErrorState(): List<ActivityManager.ProcessErrorStateInfo> {
+            val stalled = blocked
+            checks.incrementAndGet()
+            return if (stalled) {
+                listOf(ActivityManager.ProcessErrorStateInfo().apply { condition = ActivityManager.ProcessErrorStateInfo.NOT_RESPONDING })
+            } else {
+                emptyList()
+            }
+        }
+    }
+
+    // Wait for the actual SDK poll, independent of the virtual Android clock.
+    private fun awaitWatchdog(condition: () -> Boolean) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (!condition()) {
+            check(System.nanoTime() < deadline) { "Timed out waiting for Sentry watchdog" }
+            Thread.sleep(10)
+        }
+    }
+
     @Test
-    @Config(sdk = [28])
-    fun `legacy SDK ANR is captured through reporter and serialized through privacy policy`() {
+    @Config(sdk = [28], shadows = [AnrActivityManager::class])
+    fun `legacy SDK ignores deep sleep and responsive input then reports a confirmed main thread block`() {
+        val manager = shadowOf(context.getSystemService(ActivityManager::class.java)) as AnrActivityManager
         val factory = RecordingFactory()
         val current = SentryCrashReporter(TEST_DSN, factory).also { reporter = it }
         current.configure(context, "production")
         current.setEnabled(true)
         assertTrue(Sentry.isEnabled())
-
         val sdkOptions = factory.options.single() as SentryAndroidOptions
-        val integration =
-            sdkOptions.integrations.filterIsInstance<AnrIntegration>().singleOrNull()
-                ?: error("Sentry reporter did not install the legacy SDK AnrIntegration")
+        val timeout = Duration.ofMillis(sdkOptions.anrTimeoutIntervalMillis + 1)
+        val payloads = factory.transports.single().payloads
+        val main = Looper.getMainLooper()
+        val queue = main.queue
 
-        // The SDK keeps both helper types package private. Invoke its real report path with an
-        // opaque sentinel in the ANR message; the production beforeSend and final transport still
-        // process and serialize the event.
-        val errorType = Class.forName("io.sentry.android.core.ApplicationNotResponding")
-        val constructor =
-            errorType.getDeclaredConstructor(String::class.java, Thread::class.java).apply {
-                isAccessible = true
+        // A new ticker is posted after each detector cycle. Never infer success from
+        // an empty transport before the watchdog has actually examined the interval.
+        fun queuedTicks(): Int =
+            synchronized(queue) {
+                generateSequence(getField<Message?>(queue, "mMessages")) { getField<Message?>(it, "next") }
+                    .count {
+                        it.callback
+                            ?.javaClass
+                            ?.name
+                            ?.startsWith("io.sentry.android.core.ANRWatchDog") == true
+                    }
             }
-        val anr = constructor.newInstance(SECRET, Thread.currentThread()) as Throwable
-        val report =
-            AnrIntegration::class.java
-                .getDeclaredMethod(
-                    "reportANR",
-                    io.sentry.IScopes::class.java,
-                    SentryAndroidOptions::class.java,
-                    errorType,
-                ).apply { isAccessible = true }
-        report.invoke(integration, Sentry.getCurrentScopes(), sdkOptions, anr)
+        awaitWatchdog { queuedTicks() > 0 }
+        ShadowSystemClock.simulateDeepSleep(timeout.multipliedBy(10))
+        val beforeWake = queuedTicks()
+        awaitWatchdog { queuedTicks() > beforeWake }
+        assertEquals(0, manager.checks.get())
+        assertTrue(payloads.isEmpty())
+        shadowOf(main).idle()
+
+        // Input still dispatches past a sync barrier even when Sentry's synchronous
+        // ticker cannot run. Android must confirm an ANR before the SDK reports it.
+        val token = queue.javaClass.getMethod("postSyncBarrier").invoke(queue)
+        try {
+            var inputs = 0
+            val handler = Handler(main)
+            repeat(3) {
+                handler.sendMessage(Message.obtain(handler, Runnable { inputs++ }).apply { isAsynchronous = true })
+                shadowOf(main).idleFor(timeout)
+            }
+            assertEquals(3, inputs)
+            awaitWatchdog { manager.checks.get() > 0 }
+            val behindBarrier = queuedTicks()
+            awaitWatchdog { queuedTicks() > behindBarrier }
+            assertTrue(payloads.isEmpty())
+        } finally {
+            queue.javaClass.getMethod("removeSyncBarrier", Int::class.javaPrimitiveType).invoke(queue, token)
+        }
+        shadowOf(main).idle()
+        awaitWatchdog { queuedTicks() > 0 }
+        val priorChecks = manager.checks.get()
+        manager.blocked = true
+        // Hold the real main looper here without dispatching any queued work.
+        ShadowSystemClock.advanceBy(timeout)
+        awaitWatchdog { manager.checks.get() > priorChecks && payloads.isNotEmpty() }
         Sentry.flush(5_000)
 
-        val bytes =
-            factory.transports
-                .single()
-                .payloads
-                .single()
+        val bytes = payloads.single()
         assertPrivate(bytes)
         val envelope = options.serializer.deserializeEnvelope(bytes.inputStream())!!
         val event = envelope.items.single().getEvent(options.serializer)!!

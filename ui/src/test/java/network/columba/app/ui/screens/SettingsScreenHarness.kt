@@ -66,6 +66,7 @@ class SettingsScreenHarness(
 
     /** Return value for privacy saves; false simulates a failed persistence. */
     var privacySaveResult: Boolean = true
+    var pendingPrivacySave: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
 
     /** Per-type notification preference writes as `name=value`, in call order. */
     val notificationPreferencePersistence = mutableListOf<String>()
@@ -120,10 +121,10 @@ class SettingsScreenHarness(
                 onSetAllowCallsFromContactsOnly = {},
                 onSetNotificationPrivacyLevel = { level ->
                     notificationPrivacySelections += level
-                    if (privacySaveResult) {
+                    if (privacySaveResult && pendingPrivacySave == null) {
                         state.value = state.value.copy(notificationPrivacyLevel = level)
                     }
-                    privacySaveResult
+                    pendingPrivacySave ?: kotlinx.coroutines.CompletableDeferred(privacySaveResult)
                 },
                 onSetAppLockEnabled = {},
                 onSetAppLockRelockInterval = {},

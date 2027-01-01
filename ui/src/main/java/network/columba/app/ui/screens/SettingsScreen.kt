@@ -54,6 +54,7 @@ import androidx.core.content.PermissionChecker
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import network.columba.app.ui.R
@@ -132,7 +133,7 @@ fun SettingsScreen(
     onCanAuthenticateWithCredential: () -> Boolean,
     onSetBlockUnknownSenders: (Boolean) -> Unit,
     onSetAllowCallsFromContactsOnly: (Boolean) -> Unit,
-    onSetNotificationPrivacyLevel: suspend (NotificationPrivacyLevel) -> Boolean,
+    onSetNotificationPrivacyLevel: (NotificationPrivacyLevel) -> Deferred<Boolean>,
     onSetAppLockEnabled: (Boolean) -> Unit,
     onSetAppLockRelockInterval: (Int) -> Unit,
     onSetNotificationsEnabled: (Boolean) -> Unit,
@@ -259,30 +260,48 @@ fun SettingsScreen(
             }
         }
     var showAlertDisclosure by remember { mutableStateOf(false) }
-    var disclosurePrivacyLevel by remember(showAlertDisclosure) { mutableStateOf(state.notificationPrivacyLevel) }
     if (showAlertDisclosure) {
+        var choice by remember { mutableStateOf(state.notificationPrivacyLevel) }
+        var pending by remember { mutableStateOf<Deferred<Boolean>?>(null) }
+        var failed by remember { mutableStateOf(false) }
+
+        // Closing the dialog drops the permission request. The ViewModel still finishes the save.
+        LaunchedEffect(pending) {
+            val save = pending ?: return@LaunchedEffect
+            val saved = save.await()
+            if (!showAlertDisclosure) return@LaunchedEffect
+            pending = null
+            if (saved) {
+                showAlertDisclosure = false
+                if (lifecycleOwner.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            } else {
+                failed = true
+            }
+        }
         network.columba.app.ui.components.ScrollableAlertDialog(
             onDismissRequest = { showAlertDisclosure = false },
             title = { Text(stringResource(R.string.message_privacy_title)) },
             text = {
                 Text(stringResource(R.string.chat_alerts_body))
                 NotificationPrivacyChooser(
-                    selected = disclosurePrivacyLevel,
-                    onSelect = { disclosurePrivacyLevel = it },
+                    selected = choice,
+                    onSelect = { choice = it },
+                    enabled = pending == null,
                 )
+                if (failed) Text(stringResource(R.string.chat_alerts_failed), color = MaterialTheme.colorScheme.error)
             },
             confirmButton = {
-                androidx.compose.material3.TextButton(onClick = {
-                    coroutineScope.launch {
-                        val saved =
-                            disclosurePrivacyLevel == state.notificationPrivacyLevel ||
-                                onSetNotificationPrivacyLevel(disclosurePrivacyLevel)
-                        if (saved) {
-                            showAlertDisclosure = false
-                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                androidx.compose.material3.TextButton(
+                    enabled = pending == null,
+                    onClick = {
+                        if (pending == null) {
+                            failed = false
+                            pending = onSetNotificationPrivacyLevel(choice)
                         }
-                    }
-                }) { Text(stringResource(R.string.chat_alerts_confirm)) }
+                    },
+                ) { Text(stringResource(R.string.chat_alerts_confirm)) }
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(onClick = { showAlertDisclosure = false }) {
@@ -509,7 +528,7 @@ fun SettingsScreen(
                     onNavigateToBlockedUsers = onNavigateToBlockedUsers,
                     notificationPrivacyLevel = state.notificationPrivacyLevel,
                     onNotificationPrivacyLevelChange = { level ->
-                        coroutineScope.launch { onSetNotificationPrivacyLevel(level) }
+                        onSetNotificationPrivacyLevel(level)
                     },
                     appLockEnabled = appLockEnabled,
                     onAppLockToggle = { enable ->
@@ -567,7 +586,7 @@ fun SettingsScreen(
                     },
                     privacyLevel = state.notificationPrivacyLevel,
                     onPrivacyLevelChange = { level ->
-                        coroutineScope.launch { onSetNotificationPrivacyLevel(level) }
+                        onSetNotificationPrivacyLevel(level)
                     },
                     receivedMessage = state.notificationReceivedMessage,
                     onReceivedMessageToggle = onSetNotificationReceivedMessage,

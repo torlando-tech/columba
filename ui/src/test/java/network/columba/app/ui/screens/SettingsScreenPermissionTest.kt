@@ -28,6 +28,7 @@ import network.columba.app.ui.R
 import network.columba.app.viewmodel.SettingsCardId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -205,6 +206,8 @@ class SettingsScreenPermissionTest {
         setNotificationPermission(granted = false)
 
         val harness = settingsHarness(notificationsEnabled = false)
+        val save = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        harness.pendingPrivacySave = save
         harness.show()
         tapMasterSwitch()
         composeRule
@@ -214,9 +217,13 @@ class SettingsScreenPermissionTest {
         composeRule.waitForIdle()
 
         assertEquals(listOf(NotificationPrivacyLevel.NAME_ONLY), harness.notificationPrivacySelections)
+        assertNull(shadowOf(composeRule.activity).nextStartedActivityForResult)
+        assertTrue(save.complete(true))
+        composeRule.waitForIdle()
         val started = shadowOf(composeRule.activity).nextStartedActivityForResult
         assertNotNull(started)
         assertPermissionRequestIntent(started.intent, "Disclosure must still request notification permission")
+        assertNull(shadowOf(composeRule.activity).nextStartedActivityForResult)
     }
 
     @Test
@@ -236,7 +243,26 @@ class SettingsScreenPermissionTest {
 
         assertEquals(listOf(NotificationPrivacyLevel.NAME_ONLY), harness.notificationPrivacySelections)
         assertEquals(initialLevel, harness.state.value.notificationPrivacyLevel)
-        assertEquals(0, harness.permissionLaunches.launchCount)
+        assertNull(shadowOf(composeRule.activity).nextStartedActivityForResult)
+        composeRule.onNodeWithText("Could not save your choice", substring = true).assertExists()
+    }
+
+    @Test
+    fun cancellingPendingSaveSuppressesPermissionRequest() {
+        setNotificationPermission(granted = false)
+        val harness = settingsHarness(notificationsEnabled = false)
+        val save = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        harness.pendingPrivacySave = save
+        harness.show()
+        tapMasterSwitch()
+        confirmDisclosure()
+        assertEquals(listOf(NotificationPrivacyLevel.FULL), harness.notificationPrivacySelections)
+        assertNull(shadowOf(composeRule.activity).nextStartedActivityForResult)
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.waitForIdle()
+        assertTrue(save.complete(true))
+        composeRule.waitForIdle()
+        assertNull(shadowOf(composeRule.activity).nextStartedActivityForResult)
     }
 
     @Test

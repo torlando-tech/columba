@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Dispatchers
@@ -2040,16 +2042,18 @@ class SettingsViewModel
          * [NotificationHelper.setMessagePrivacyLevel] so the save runs under the same lock
          * as notification posting, and tightening drops message notifications already shown.
          */
-        suspend fun saveNotificationPrivacyLevel(level: NotificationPrivacyLevel): Boolean =
-            try {
-                notificationHelper.setMessagePrivacyLevel(level)
-                Log.d(TAG, "Message privacy level: ${level.name}")
-                true
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Error saving message privacy level", e)
-                false
+        fun saveNotificationPrivacyLevel(level: NotificationPrivacyLevel): Deferred<Boolean> =
+            viewModelScope.async {
+                try {
+                    notificationHelper.setMessagePrivacyLevel(level)
+                    Log.d(TAG, "Message privacy level: ${level.name}")
+                    true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error saving message privacy level", e)
+                    false
+                }
             }
 
         /**

@@ -416,7 +416,7 @@ class RequesterContactsRouteBindingTest {
                                 onCanAuthenticateWithCredential = { false },
                                 onSetBlockUnknownSenders = {},
                                 onSetAllowCallsFromContactsOnly = {},
-                                onSetNotificationPrivacyLevel = { true },
+                                onSetNotificationPrivacyLevel = { kotlinx.coroutines.CompletableDeferred(true) },
                                 onSetAppLockEnabled = {},
                                 onSetAppLockRelockInterval = {},
                                 onSetNotificationsEnabled = {},

@@ -454,6 +454,7 @@ class NativeRnsBackendImpl(
 
     private val interfaceFactoryListener: () -> Unit = {
         applyBatteryProfileInternal()
+        _rnodeAvailableFlow.value = onlineRNodes().isNotEmpty()
         emitInterfaceSnapshotsAsync()
     }
 
@@ -791,6 +792,8 @@ class NativeRnsBackendImpl(
                 } catch (cleanupError: Exception) {
                     Log.w(TAG, "Error shutting down interfaces during init failure cleanup", cleanupError)
                 }
+                // An RNode may have come online before the failure.
+                _rnodeAvailableFlow.value = false
                 try {
                     Reticulum.stop()
                 } catch (cleanupError: Exception) {
@@ -839,6 +842,8 @@ class NativeRnsBackendImpl(
                 systemPowerSaveEnabled = false
                 NativeInterfaceFactory.removeListener(interfaceFactoryListener)
                 NativeInterfaceFactory.shutdownAll()
+                // The listener is already removed, so publish the loss here.
+                _rnodeAvailableFlow.value = false
                 Reticulum.stop()
                 closePersistentStores()
                 // stop() cancels only processingJob and deliberately keeps the
@@ -2095,8 +2100,13 @@ class NativeRnsBackendImpl(
 
     private fun collectInterfaceRows(): List<Map<String, Any>> {
         val classNamesByParent = configuredInterfaceClassNames()
+        val rnodeBatteries =
+            onlineRNodes()
+                .mapNotNull { rnode -> rnode.batteryPercent()?.let { rnode.name to it } }
+                .toMap()
         return Transport.getInterfaces().map { iface ->
-            mapOf(
+            listOfNotNull(
+                rnodeBatteries[iface.name]?.let { "battery" to it },
                 "name" to iface.name,
                 "type" to iface.name.substringBefore("[").trim(),
                 "interface_class" to configuredInterfaceClassName(iface, classNamesByParent),
@@ -2106,7 +2116,7 @@ class NativeRnsBackendImpl(
                 "can_send" to iface.canSend,
                 "rx_bytes" to iface.rxBytes,
                 "tx_bytes" to iface.txBytes,
-            )
+            ).toMap()
         }
     }
 
@@ -2616,10 +2626,18 @@ class NativeRnsBackendImpl(
     override fun getRNodeRssi(): Int = -100
 
     /**
-     * No RNode battery read in the Kotlin backend (deferred). Returns the
-     * absent sentinel so the shared UI needs no "unsupported backend" branch.
+     * Last battery percent reported by an online RNode (`CMD_STAT_BAT`), or -1
+     * when none is online or its firmware has not reported a battery.
      */
-    override suspend fun getRNodeBattery(): Int = -1
+    override suspend fun getRNodeBattery(): Int = onlineRNodes().firstNotNullOfOrNull { it.batteryPercent() } ?: -1
+
+    private fun onlineRNodes(): List<RNodeInterface> =
+        NativeInterfaceFactory.currentInterfaces
+            .filterIsInstance<RNodeInterface>()
+            .filter { it.online.value }
+
+    /** Null while the state is unknown (0): the percent then holds no reading. */
+    private fun RNodeInterface.batteryPercent(): Int? = rBatteryPercent.takeIf { rBatteryState != 0 }
 
     /**
      * JSON snapshot of BLE peers. Empty array when no peers are connected.

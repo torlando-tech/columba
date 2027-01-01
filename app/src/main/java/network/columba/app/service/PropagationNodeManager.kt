@@ -1405,7 +1405,7 @@ class PropagationNodeManager
                 var attempt: SyncAttempt? = null
                 var preferredFailure: Pair<String, PropagationState>? = null
                 val result = try {
-                    val currentAttempt =
+                    var currentAttempt =
                         SyncAttempt(
                             id = attemptId,
                             identity = contactRepository.activeIdentityHash(),
@@ -1414,9 +1414,18 @@ class PropagationNodeManager
                         )
                     attempt = currentAttempt
                     publishSyncProgress(currentAttempt, SyncProgress.Starting)
-                    retrieve(scheduled, expected, currentAttempt) { hash, state ->
-                        preferredFailure = hash to state
-                    }
+                    retrieve(
+                        scheduled = scheduled,
+                        expected = expected,
+                        attempt = currentAttempt,
+                        preferredFailure = { hash, state ->
+                            preferredFailure = hash to state
+                        },
+                        onCandidate = { hash ->
+                            currentAttempt = currentAttempt.copy(relayHash = hash)
+                            attempt = currentAttempt
+                        },
+                    )
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (e: Exception) {
@@ -1468,6 +1477,7 @@ class PropagationNodeManager
             expected: String?,
             attempt: SyncAttempt,
             preferredFailure: (String, PropagationState) -> Unit,
+            onCandidate: (String) -> Unit,
         ): SyncResult {
             val identity = contactRepository.activeIdentityHash() ?: return SyncResult.NoRelay
             val current = currentRelayHashFromDb()
@@ -1475,14 +1485,16 @@ class PropagationNodeManager
             val excluded = automaticExclusions()
             return when {
                 excluded != null && (excluded.isNotEmpty() || current == null || !preferredPropagationNodeRepository.contains(current)) ->
-                    recoverAutomaticRelay(identity, current, scheduled, excluded, attempt)
+                    recoverAutomaticRelay(identity, current, scheduled, excluded, attempt, onCandidate)
                 current == null -> SyncResult.NoRelay
                 else -> {
-                    val state = requestAndPoll(current, identity, attempt = attempt)
+                    onCandidate(current)
+                    val directAttempt = attempt.copy(relayHash = current)
+                    val state = requestAndPoll(current, identity, attempt = directAttempt)
                     when {
                         contactRepository.activeIdentityHash() != identity -> SyncResult.NoRelay
                         state == null -> SyncResult.Timeout
-                        state.stateName == "complete" -> completeSync(current, state.messagesReceived, attempt)
+                        state.stateName == "complete" -> completeSync(current, state.messagesReceived, directAttempt)
                         else -> syncFailure(state).also { preferredFailure(current, state) }
                     }
                 }
@@ -1503,6 +1515,7 @@ class PropagationNodeManager
             scheduled: Boolean,
             excluded: Set<String>,
             attempt: SyncAttempt,
+            onCandidate: (String) -> Unit,
         ): SyncResult {
             val tried = mutableSetOf<String>()
             var result: SyncResult = SyncResult.NoRelay
@@ -1513,6 +1526,8 @@ class PropagationNodeManager
                 val candidate = if (useCurrent) null else bestCandidate(tried + excluded, history) ?: break
                 val hash = candidate?.destinationHash ?: requireNotNull(initial)
                 tried.add(hash)
+                onCandidate(hash)
+                val candidateAttempt = attempt.copy(relayHash = hash)
                 val state =
                     requestAndPoll(
                         hash,
@@ -1520,7 +1535,7 @@ class PropagationNodeManager
                         initial,
                         candidate,
                         excluded,
-                        attempt = attempt,
+                        attempt = candidateAttempt,
                     )
                 currentCoroutineContext().ensureActive()
                 val success = state?.stateName == "complete"
@@ -1530,7 +1545,9 @@ class PropagationNodeManager
                 settingsRepository.saveAutomaticRelayHealth(
                     AutomaticRelayHealth.result(identity, hash, nowMs(), history[hash], state),
                 )
-                if (state?.stateName == "complete") return completeSync(hash, state.messagesReceived, attempt)
+                if (state?.stateName == "complete") {
+                    return completeSync(hash, state.messagesReceived, candidateAttempt)
+                }
                 result = if (state == null) SyncResult.Timeout else syncFailure(state)
             }
             return result

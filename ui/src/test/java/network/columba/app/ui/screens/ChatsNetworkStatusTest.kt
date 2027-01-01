@@ -77,6 +77,28 @@ class ChatsNetworkStatusTest {
     }
 
     @Test
+    fun networkStatusIndicatorDescribesTcpClientWithoutSendPathAsDisconnected() {
+        assertIndicatorDescription(
+            readiness = NetworkReadiness.READY,
+            interfaces =
+                InterfaceManagementState(
+                    isLoading = false,
+                    transportInterfaces =
+                        listOf(
+                            TransportInterfaceInfo(
+                                name = "Remote TCP",
+                                type = "TCPClientInterface",
+                                isOnline = true,
+                                canSend = false,
+                                parentName = null,
+                            ),
+                        ),
+                ),
+            expected = "Disconnected from the network",
+        )
+    }
+
+    @Test
     fun networkStatusIndicatorDescribesLoRaOnlyConnection() {
         assertIndicatorDescription(
             readiness = NetworkReadiness.READY,

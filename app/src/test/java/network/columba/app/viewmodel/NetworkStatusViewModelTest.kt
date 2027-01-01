@@ -486,6 +486,33 @@ class NetworkStatusViewModelTest {
     }
 
     @Test
+    fun `terminal failure preserves active health cooldown`() = runTest {
+        history.value =
+            mapOf(
+                "relay-a" to
+                    health(
+                        reason = "no_path",
+                        retryAt = now + AutomaticRelayHealth.COOLDOWN_MS,
+                    ),
+            )
+        val model = viewModel()
+        backgroundScope.launch { model.state.collect {} }
+        model.state.first { it.status == OfflineMessagesStatus.COOLDOWN }
+
+        emitUpdate(
+            SyncAttemptUpdate(
+                attempt = SyncAttempt(22L, "identity-a", "relay-a", manual = false),
+                progress = SyncProgress.Idle,
+                result = SyncResult.Error(UiMessage.Raw("no path"), 0xf0),
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals(RelayFailure.NO_PATH, model.state.value.failure)
+        assertEquals(true, model.state.value.coolingDown)
+    }
+
+    @Test
     fun `manual selection takes precedence over a preferred list entry`() = runTest {
         effectivePreferredRelayHashes.value = setOf("relay-a")
         relayState.value =

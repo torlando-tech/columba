@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.text.DateFormat
 import java.util.Date
+import network.columba.app.data.model.InterfaceType
 import network.columba.app.service.SyncProgress
 import network.columba.app.ui.R
 import network.columba.app.viewmodel.InterfaceManagementState
@@ -44,6 +45,7 @@ import network.columba.app.viewmodel.OfflineMessagesStatus
 import network.columba.app.viewmodel.RelayFailure
 import network.columba.app.viewmodel.RelaySelection
 import network.columba.app.viewmodel.TransportInterfaceInfo
+import network.columba.app.viewmodel.isDisconnectedTcpClient
 
 /**
  * Read-only network status sheet. The caller owns all refresh and navigation actions; this
@@ -334,7 +336,8 @@ private fun NetworkStatusConnectionRow(
             !liveStatusAvailable || online == null -> ConnectionStatus.UNKNOWN
             online == true && live != null && isListening && peerCount == 0 && !hasActivity ->
                 ConnectionStatus.LISTENING
-            online == true && live != null && isTcp && live.canSend == false ->
+            online == true && live != null &&
+                isDisconnectedTcpClient(InterfaceType.fromName(type), live.canSend) ->
                 ConnectionStatus.DISCONNECTED
             online == true && live != null && (peerCount > 0 || hasActivity) ->
                 ConnectionStatus.CONNECTED

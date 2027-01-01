@@ -1888,6 +1888,22 @@ class PropagationNodeManagerTest {
     }
 
     @Test
+    fun `fallback result keeps the candidate relay as attempt owner`() = runTest {
+        automaticRetrieval(testDestHash, testDestHash2)
+        myRelayFlow.value = TestFactories.createContactEntity(destinationHash = testDestHash, isMyRelay = true)
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returnsMany
+            listOf(Result.success(noPath), Result.success(PropagationState(0xf4, "failed", 0f, 0)))
+
+        manager.syncWithPropagationNode()
+        runCurrent()
+
+        val update = manager.syncAttemptUpdates.value
+        assertEquals(testDestHash2, update?.attempt?.relayHash)
+        assertTrue(update?.result is SyncResult.Error)
+        assertEquals(0xf4, (update?.result as? SyncResult.Error)?.errorCode)
+    }
+
+    @Test
     fun `recovery checks at most three distinct relays in a cycle`() = runTest {
         val history = automaticRetrieval(testDestHash, testDestHash2, testDestHash3, "dd".repeat(16))
         coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns Result.success(noPath)

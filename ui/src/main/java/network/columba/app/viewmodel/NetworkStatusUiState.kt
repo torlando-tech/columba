@@ -55,9 +55,10 @@ fun networkIndicatorState(
             val onlineTypes =
                 buildSet<InterfaceType> {
                     interfaces.transportInterfaces.filter { it.isOnline }.forEach { info ->
-                        transportInterfaceType(info, savedTypes)
-                            .takeUnless { it == InterfaceType.SHARED_INSTANCE }
-                            ?.let(::add)
+                        val type = transportInterfaceType(info, savedTypes)
+                        if (!isDisconnectedTcpClient(type, info.canSend)) {
+                            type.takeUnless { it == InterfaceType.SHARED_INSTANCE }?.let(::add)
+                        }
                     }
                     interfaces.interfaces.filter { entity ->
                         entity.enabled && entity.name !in liveNames &&
@@ -76,6 +77,11 @@ fun networkIndicatorState(
             }
         }
     }
+
+internal fun isDisconnectedTcpClient(
+    type: InterfaceType,
+    canSend: Boolean?,
+): Boolean = type == InterfaceType.TCP_CLIENT && canSend == false
 
 private fun transportInterfaceType(
     info: TransportInterfaceInfo,

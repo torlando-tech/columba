@@ -309,10 +309,10 @@ class NetworkStatusViewModel @Inject constructor(
 
     private fun isCoolingDown(
         health: AutomaticRelayHealth?,
-        useHealthResult: Boolean,
+        preserveCooldown: Boolean,
         now: Long,
     ): Boolean =
-        useHealthResult &&
+        preserveCooldown &&
             health != null &&
             health.reason != "complete" &&
             health.reason != "access_denied" &&
@@ -335,10 +335,11 @@ class NetworkStatusViewModel @Inject constructor(
             }
         val nextCheckAtMs =
             if (checking) null else schedulerNextCheck(scheduledAtMs, autoRetrieveEnabled, now)
+        val preserveCooldown = attemptResult !is SyncResult.Success
         return RelayOutcome(
             failure = failure,
             nextCheckAtMs = nextCheckAtMs,
-            coolingDown = !checking && isCoolingDown(health, useHealthResult, now),
+            coolingDown = !checking && isCoolingDown(health, preserveCooldown, now),
         )
     }
 

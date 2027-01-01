@@ -51,16 +51,21 @@ fun networkIndicatorState(
         NetworkReadiness.ERROR, NetworkReadiness.SHUTDOWN -> NetworkIndicatorState.OFFLINE
         NetworkReadiness.READY -> {
             val liveNames = interfaces.transportInterfaces.mapTo(mutableSetOf()) { it.name }
+            val savedTypes = interfaces.interfaces.associate { it.name to InterfaceType.fromName(it.type) }
             val onlineTypes =
-                buildSet {
+                buildSet<InterfaceType> {
                     interfaces.transportInterfaces.filter { it.isOnline }.forEach { info ->
-                        add(InterfaceType.fromName(info.type))
+                        transportInterfaceType(info, savedTypes)
+                            .takeUnless { it == InterfaceType.SHARED_INSTANCE }
+                            ?.let(::add)
                     }
                     interfaces.interfaces.filter { entity ->
                         entity.enabled && entity.name !in liveNames &&
                             interfaces.interfaceOnlineStatus[entity.name] == true
                     }.forEach { entity ->
-                        add(InterfaceType.fromName(entity.type))
+                        InterfaceType.fromName(entity.type)
+                            .takeUnless { it == InterfaceType.SHARED_INSTANCE }
+                            ?.let(::add)
                     }
                 }
             when {
@@ -71,3 +76,15 @@ fun networkIndicatorState(
             }
         }
     }
+
+private fun transportInterfaceType(
+    info: TransportInterfaceInfo,
+    savedTypes: Map<String, InterfaceType>,
+): InterfaceType {
+    val reportedType = InterfaceType.fromName(info.type)
+    return if (reportedType == InterfaceType.UNKNOWN) {
+        savedTypes[info.name] ?: reportedType
+    } else {
+        reportedType
+    }
+}

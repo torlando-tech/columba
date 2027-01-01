@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import network.columba.app.data.database.entity.InterfaceEntity
 import network.columba.app.test.ChatsScreenFixture
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.viewmodel.InterfaceManagementState
@@ -80,6 +81,48 @@ class ChatsNetworkStatusTest {
         assertIndicatorDescription(
             readiness = NetworkReadiness.READY,
             interfaces = interfacesWithOnlineTransports("RNodeInterface"),
+            expected = "Connected over LoRa only",
+        )
+    }
+
+    @Test
+    fun networkStatusIndicatorIgnoresSharedInstanceHostRows() {
+        assertIndicatorDescription(
+            readiness = NetworkReadiness.READY,
+            interfaces = interfacesWithOnlineTransports("Shared Instance (host)", "RNodeInterface"),
+            expected = "Connected over LoRa only",
+        )
+    }
+
+    @Test
+    fun networkStatusIndicatorIsDisconnectedWithOnlySharedInstanceHost() {
+        assertIndicatorDescription(
+            readiness = NetworkReadiness.READY,
+            interfaces = interfacesWithOnlineTransports("Shared Instance (host)"),
+            expected = "Disconnected from the network",
+        )
+    }
+
+    @Test
+    fun networkStatusIndicatorUsesSavedTypeForCustomRadioName() {
+        val radio = InterfaceEntity(name = "Field Radio", type = "ColumbaRNodeInterface", configJson = "{}")
+        assertIndicatorDescription(
+            readiness = NetworkReadiness.READY,
+            interfaces =
+                InterfaceManagementState(
+                    isLoading = false,
+                    interfaces = listOf(radio),
+                    transportInterfaces =
+                        listOf(
+                            TransportInterfaceInfo(
+                                name = "Field Radio",
+                                type = "Field Radio",
+                                isOnline = true,
+                                canSend = true,
+                                parentName = null,
+                            ),
+                        ),
+                ),
             expected = "Connected over LoRa only",
         )
     }

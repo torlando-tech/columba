@@ -35,6 +35,15 @@ private data class NetworkStatusContext(
     val relayState: RelayLoadState,
 )
 
+private fun NetworkStatusContext.sameAttemptOwnership(other: NetworkStatusContext): Boolean {
+    val relayHash = (relayState as? RelayLoadState.Loaded)?.relay?.destinationHash
+    val otherRelayHash = (other.relayState as? RelayLoadState.Loaded)?.relay?.destinationHash
+    return identity == other.identity &&
+        relayHash == otherRelayHash &&
+        (relayState is RelayLoadState.Loading) ==
+        (other.relayState is RelayLoadState.Loading)
+}
+
 private data class RelayEvidence(
     val health: AutomaticRelayHealth?,
     val preferredRelayHashes: Set<String>,
@@ -98,7 +107,7 @@ class NetworkStatusViewModel @Inject constructor(
         ) { currentContext, update -> ManualProjectionInput(currentContext, update) }
             .scan(ManualProjectionState()) { state, input ->
                 val contextState =
-                    if (state.projection.context == input.context) {
+                    if (state.projection.context?.sameAttemptOwnership(input.context) == true) {
                         state
                     } else {
                         reduceManualProjectionEvent(
@@ -126,7 +135,8 @@ class NetworkStatusViewModel @Inject constructor(
                 manualProjection,
                 rnsCore.networkStatus,
             ) { evidence, manual, networkStatus ->
-                val currentManual = manual.takeIf { it.context == relayContext }
+                val currentManual =
+                    manual.takeIf { it.context?.sameAttemptOwnership(relayContext) == true }
                 NetworkStatusSnapshot(
                     evidence = evidence,
                     syncProgress = currentManual?.progress ?: SyncProgress.Idle,
@@ -165,8 +175,8 @@ class NetworkStatusViewModel @Inject constructor(
     private fun reduceManualProjectionEvent(
         state: ManualProjectionState,
         event: ManualProjectionEvent,
-    ): ManualProjectionState =
-        when (event) {
+    ): ManualProjectionState {
+        return when (event) {
             is ManualProjectionEvent.Context ->
                 ManualProjectionState(
                     projection = ManualProjection(context = event.value),
@@ -206,6 +216,7 @@ class NetworkStatusViewModel @Inject constructor(
                 }
             }
         }
+    }
 
     private fun isAttemptAccepted(
         state: ManualProjectionState,

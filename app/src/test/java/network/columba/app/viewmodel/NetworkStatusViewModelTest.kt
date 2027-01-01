@@ -267,6 +267,36 @@ class NetworkStatusViewModelTest {
     }
 
     @Test
+    fun `relay metadata change preserves an active attempt`() = runTest {
+        val model = viewModel()
+        backgroundScope.launch { model.state.collect {} }
+        model.state.first { it.relayName == "Relay A" }
+        val attempt = SyncAttempt(4L, "identity-a", "relay-a", manual = true)
+        emitUpdate(
+            SyncAttemptUpdate(
+                attempt = attempt,
+                progress = SyncProgress.InProgress("request_sent", 0.5f),
+            ),
+        )
+        advanceUntilIdle()
+        assertEquals(OfflineMessagesStatus.CHECKING, model.state.value.status)
+
+        relayState.value = RelayLoadState.Loaded(relay(automatic = false))
+        advanceUntilIdle()
+        assertEquals(OfflineMessagesStatus.CHECKING, model.state.value.status)
+
+        emitUpdate(
+            SyncAttemptUpdate(
+                attempt = attempt,
+                progress = SyncProgress.Idle,
+                result = SyncResult.Success(4),
+            ),
+        )
+        advanceUntilIdle()
+        assertEquals(OfflineMessagesStatus.SUCCESS, model.state.value.status)
+    }
+
+    @Test
     fun `stale attempt cannot follow relay away and back`() = runTest {
         val model = viewModel()
         backgroundScope.launch { model.state.collect {} }

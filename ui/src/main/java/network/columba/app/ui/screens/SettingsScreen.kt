@@ -59,6 +59,7 @@ import kotlinx.coroutines.launch
 import network.columba.app.ui.R
 import network.columba.app.ui.components.BackgroundLocationPermissionBottomSheet
 import network.columba.app.ui.components.LocationPermissionBottomSheet
+import network.columba.app.ui.components.NotificationPrivacyChooser
 import network.columba.app.ui.components.ServiceRestartBanner
 import network.columba.app.ui.components.findActivity
 import network.columba.app.ui.components.openAppSettings
@@ -258,14 +259,24 @@ fun SettingsScreen(
             }
         }
     var showAlertDisclosure by remember { mutableStateOf(false) }
+    var disclosurePrivacyLevel by remember(showAlertDisclosure) { mutableStateOf(state.notificationPrivacyLevel) }
     if (showAlertDisclosure) {
         network.columba.app.ui.components.ScrollableAlertDialog(
             onDismissRequest = { showAlertDisclosure = false },
             title = { Text(stringResource(R.string.message_privacy_title)) },
-            text = { Text(stringResource(R.string.chat_settings_disclosure)) },
+            text = {
+                Text(stringResource(R.string.chat_alerts_body))
+                NotificationPrivacyChooser(
+                    selected = disclosurePrivacyLevel,
+                    onSelect = { disclosurePrivacyLevel = it },
+                )
+            },
             confirmButton = {
                 androidx.compose.material3.TextButton(onClick = {
                     showAlertDisclosure = false
+                    if (disclosurePrivacyLevel != state.notificationPrivacyLevel) {
+                        onSetNotificationPrivacyLevel(disclosurePrivacyLevel)
+                    }
                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }) { Text(stringResource(R.string.chat_alerts_confirm)) }
             },

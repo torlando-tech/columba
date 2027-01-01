@@ -14,12 +14,15 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
+import network.columba.app.data.model.NotificationPrivacyLevel
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.ui.R
 import network.columba.app.viewmodel.SettingsCardId
@@ -67,6 +70,7 @@ class SettingsScreenPermissionTest {
     private fun settingsHarness(
         notificationsEnabled: Boolean = true,
         hasRequested: Boolean = false,
+        privacyLevel: NotificationPrivacyLevel = NotificationPrivacyLevel.FULL,
     ): SettingsScreenHarness {
         val initialState =
             SettingsScreenHarness
@@ -74,6 +78,7 @@ class SettingsScreenPermissionTest {
                 .copy(
                     notificationsEnabled = notificationsEnabled,
                     hasRequestedNotificationPermission = hasRequested,
+                    notificationPrivacyLevel = privacyLevel,
                 )
         return SettingsScreenHarness(
             composeRule,
@@ -87,7 +92,7 @@ class SettingsScreenPermissionTest {
     }
 
     private fun confirmDisclosure() {
-        composeRule.onNodeWithText("Your message privacy setting", substring = true).assertExists()
+        composeRule.onNodeWithText("Choose what appears on your lock screen", substring = true).assertExists()
         composeRule.onNodeWithText("Continue").performClick()
         composeRule.waitForIdle()
     }
@@ -193,6 +198,25 @@ class SettingsScreenPermissionTest {
         )
         assertEquals(emptyList<Boolean>(), harness.notificationPersistence)
         masterSwitch().assertIsOff()
+    }
+
+    @Test
+    fun disclosurePrivacyChoice_isSavedBeforePermissionRequest() {
+        setNotificationPermission(granted = false)
+
+        val harness = settingsHarness(notificationsEnabled = false)
+        harness.show()
+        tapMasterSwitch()
+        composeRule
+            .onAllNodes(hasRole(Role.RadioButton) and hasText("Name only", substring = true) and isEnabled())[0]
+            .performClick()
+        composeRule.onNodeWithText("Continue").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(NotificationPrivacyLevel.NAME_ONLY), harness.notificationPrivacySelections)
+        val started = shadowOf(composeRule.activity).nextStartedActivityForResult
+        assertNotNull(started)
+        assertPermissionRequestIntent(started.intent, "Disclosure must still request notification permission")
     }
 
     @Test

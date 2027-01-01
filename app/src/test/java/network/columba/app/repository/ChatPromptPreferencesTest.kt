@@ -16,6 +16,9 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import network.columba.app.data.model.NotificationPrivacyLevel
 import network.columba.app.data.repository.CustomThemeRepository
+import network.columba.app.migration.LegacySettingsImporter
+import network.columba.app.migration.PreferenceEntry
+import network.columba.app.migration.SettingsExport
 import network.columba.app.rns.api.notify.MessageNotificationBridge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,14 +31,16 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class ChatPromptPreferencesTest {
-    private val store =
+    private fun newStore() =
         object : DataStore<Preferences> {
             override val data = MutableStateFlow(emptyPreferences())
 
             override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences = transform(data.value).also { data.value = it }
         }
 
-    private fun reopen(): SettingsRepository {
+    private val store = newStore()
+
+    private fun reopen(store: DataStore<Preferences> = this.store): SettingsRepository {
         val themes = mockk<CustomThemeRepository>()
         every { themes.getAllThemes() } returns flowOf(emptyList())
         every { themes.getThemeByIdFlow(any()) } returns flowOf(null)
@@ -103,5 +108,46 @@ class ChatPromptPreferencesTest {
                 repository.setCrashReportingConsent(enabled)
                 assertFalse(reopen().chatPromptPreferences("a").first().offerReporting)
             }
+        }
+
+    @Test
+    fun exportKeepsNotificationPermissionHistoryOnThisInstall() =
+        runTest {
+            val repository = reopen()
+            repository.markNotificationPermissionRequested()
+
+            assertTrue(repository.exportAllPreferences().none { it.key == "has_requested_notification_permission" })
+        }
+
+    @Test
+    fun restoredInstallCanStillOfferAlertPermission() =
+        runTest {
+            val repository = reopen(newStore())
+            repository.importAllPreferences(
+                listOf(
+                    PreferenceEntry(key = "notifications_enabled", type = "boolean", value = "true"),
+                    PreferenceEntry(
+                        key = "has_requested_notification_permission",
+                        type = "boolean",
+                        value = "true",
+                    ),
+                ),
+            )
+
+            assertFalse(repository.hasRequestedNotificationPermissionFlow.first())
+            assertTrue(repository.chatPromptPreferences("a").first().offerReplies)
+        }
+
+    @Test
+    fun legacyImportKeepsNotificationPermissionHistoryDeviceLocal() =
+        runTest {
+            val repository = reopen(newStore())
+
+            @Suppress("DEPRECATION")
+            val settings = SettingsExport(hasRequestedNotificationPermission = true)
+
+            LegacySettingsImporter(repository).importAll(settings, emptyMap())
+
+            assertFalse(repository.hasRequestedNotificationPermissionFlow.first())
         }
 }

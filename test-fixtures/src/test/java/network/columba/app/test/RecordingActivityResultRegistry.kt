@@ -20,6 +20,7 @@ import androidx.core.app.ActivityOptionsCompat
 class RecordingActivityResultRegistry : ActivityResultRegistry() {
     var launchedContract: ActivityResultContract<*, *>? = null
     var launchedInput: Any? = null
+    var launchCount = 0
 
     override fun <I, O> onLaunch(
         requestCode: Int,
@@ -29,6 +30,7 @@ class RecordingActivityResultRegistry : ActivityResultRegistry() {
     ) {
         launchedContract = contract
         launchedInput = input
+        launchCount += 1
     }
 }
 

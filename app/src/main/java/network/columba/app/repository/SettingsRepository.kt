@@ -2854,6 +2854,8 @@ class SettingsRepository
             val entries = mutableListOf<network.columba.app.migration.PreferenceEntry>()
 
             preferences.asMap().forEach { (key, value) ->
+                // Permission request history belongs to this install, not to a backup.
+                if (key.name == PreferencesKeys.HAS_REQUESTED_NOTIFICATION_PERMISSION.name) return@forEach
                 val (type, stringValue) =
                     when (value) {
                         is Boolean -> "boolean" to value.toString()
@@ -2884,6 +2886,8 @@ class SettingsRepository
         suspend fun importAllPreferences(entries: List<network.columba.app.migration.PreferenceEntry>) {
             context.dataStore.edit { prefs ->
                 entries.forEach { entry ->
+                    // Older bundles may contain this key; never restore it onto another install.
+                    if (entry.key == PreferencesKeys.HAS_REQUESTED_NOTIFICATION_PERMISSION.name) return@forEach
                     try {
                         when (entry.type) {
                             "boolean" -> {

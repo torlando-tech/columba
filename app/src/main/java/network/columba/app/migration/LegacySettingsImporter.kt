@@ -44,9 +44,7 @@ internal class LegacySettingsImporter(
         settings.notificationHeardAnnounce?.let { settingsRepository.saveNotificationHeardAnnounce(it) }
         settings.notificationBleConnected?.let { settingsRepository.saveNotificationBleConnected(it) }
         settings.notificationBleDisconnected?.let { settingsRepository.saveNotificationBleDisconnected(it) }
-        settings.hasRequestedNotificationPermission?.let {
-            settingsRepository.markNotificationPermissionRequested()
-        }
+        // hasRequestedNotificationPermission is device-local; do not restore it from a backup.
     }
 
     @Suppress("DEPRECATION")

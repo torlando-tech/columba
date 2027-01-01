@@ -3189,7 +3189,6 @@
     <string name="network_status_manage_connections">Manage connections</string>
     <string name="network_status_manage_relays">Manage relays</string>
     <string name="network_status_connection_diagnostics">Connection diagnostics</string>
-    <string name="chat_settings_disclosure">Your message privacy setting controls what appears on the lock screen and in Android notification history. To change it first, cancel and open Message Privacy.</string>
     <string name="chat_alerts_title">Want to know when someone replies?</string>
     <string name="chat_alerts_body">Choose what appears on your lock screen and in Android notification history before allowing alerts.</string>
     <string name="chat_alerts_choose">Choose previews</string>

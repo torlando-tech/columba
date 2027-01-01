@@ -1,6 +1,8 @@
 package network.columba.app.navigation
 
+import android.Manifest
 import android.app.Application
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -16,12 +18,17 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.data.model.NotificationPrivacyLevel
 import network.columba.app.repository.ChatPromptPreferences
+import network.columba.app.test.RecordingActivityResultRegistry
+import network.columba.app.test.RecordingActivityResultRegistryOwner
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.ui.theme.ColumbaTheme
 import network.columba.app.viewmodel.ChatOpportunity
@@ -34,6 +41,7 @@ import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -45,6 +53,25 @@ class ChatPromptCardTest {
 
     @get:Rule
     val rules: RuleChain = RuleChain.outerRule(RegisterComponentActivityRule()).around(compose)
+
+    private fun showReplyPrompt(
+        model: ChatPromptViewModel,
+        registry: RecordingActivityResultRegistry,
+    ) {
+        shadowOf(ApplicationProvider.getApplicationContext<Application>())
+            .denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val options = ChatPromptPreferences(true, NotificationPrivacyLevel.FULL, true, true, true, true)
+        every { model.opportunity } returns MutableStateFlow(ChatOpportunity("a", options))
+        compose.setContent {
+            ColumbaTheme {
+                CompositionLocalProvider(
+                    LocalActivityResultRegistryOwner provides RecordingActivityResultRegistryOwner(registry),
+                ) {
+                    rememberChatPrompt(model) { error("Unexpected backup navigation") }?.invoke()
+                }
+            }
+        }
+    }
 
     @Test
     fun cancellingReviewAndDismissingAlertsDoesNotStackBackup() {
@@ -104,5 +131,39 @@ class ChatPromptCardTest {
         assertNull(confirmed)
         compose.onNodeWithText("Continue").performClick()
         assertEquals(NotificationPrivacyLevel.NAME_ONLY, confirmed)
+    }
+
+    @Test
+    fun confirmingReviewSavesPrivacyAndRequestsPermissionOnce() {
+        val registry = RecordingActivityResultRegistry()
+        val model = mockk<ChatPromptViewModel>()
+        coEvery { model.prepareAlerts("a", NotificationPrivacyLevel.NAME_ONLY) } returns true
+        showReplyPrompt(model, registry)
+
+        compose.onNodeWithText("Choose previews").performClick()
+        compose.onNodeWithText("Name only").performScrollTo().performClick()
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitForIdle()
+
+        coVerify(exactly = 1) { model.prepareAlerts("a", NotificationPrivacyLevel.NAME_ONLY) }
+        assertEquals(1, registry.launchCount)
+        assertEquals(Manifest.permission.POST_NOTIFICATIONS, registry.launchedInput)
+    }
+
+    @Test
+    fun failedAlertPreparationDoesNotRequestPermission() {
+        val registry = RecordingActivityResultRegistry()
+        val model = mockk<ChatPromptViewModel>()
+        coEvery { model.prepareAlerts("a", NotificationPrivacyLevel.NAME_ONLY) } returns false
+        showReplyPrompt(model, registry)
+
+        compose.onNodeWithText("Choose previews").performClick()
+        compose.onNodeWithText("Name only").performScrollTo().performClick()
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitForIdle()
+
+        coVerify(exactly = 1) { model.prepareAlerts("a", NotificationPrivacyLevel.NAME_ONLY) }
+        assertEquals(0, registry.launchCount)
+        assertNull(registry.launchedInput)
     }
 }

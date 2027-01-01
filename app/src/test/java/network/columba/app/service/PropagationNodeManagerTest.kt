@@ -1984,6 +1984,26 @@ class PropagationNodeManagerTest {
     }
 
     @Test
+    fun `identity change between attempt creation and retrieval aborts success`() = runTest {
+        coEvery { settingsRepository.getAutoSelectPropagationNode() } returns false
+        myRelayFlow.value =
+            TestFactories.createContactEntity(destinationHash = testDestHash, isMyRelay = true)
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns Result.success(completed)
+        var identityReads = 0
+        coEvery { contactRepository.activeIdentityHash() } answers {
+            if (identityReads++ == 0) "local" else "other"
+        }
+
+        manager.syncWithPropagationNode()
+        runCurrent()
+
+        val update = manager.syncAttemptUpdates.value
+        assertEquals("local", update?.attempt?.identity)
+        assertEquals(SyncResult.NoRelay, update?.result)
+        assertNull(manager.lastSyncTimestamp.value)
+    }
+
+    @Test
     fun `identity change during trial discards completion without committing a relay`() = runTest {
         val history = automaticRetrieval(testDestHash)
         coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns Result.success(inFlight)

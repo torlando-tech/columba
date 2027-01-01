@@ -248,6 +248,12 @@ fun NetworkStatusBottomSheet(
                 detail = offlineMessages.detail,
                 onClick = onManageRelays,
             )
+            if (state.hasFailureWithCooldown() && state.autoRetrieveEnabled == true) {
+                NetworkStatusDetailRow(
+                    label = stringResource(R.string.network_status_offline_cooldown),
+                    value = stringResource(R.string.network_status_offline_cooldown_detail),
+                )
+            }
             NetworkStatusDetailRow(
                 label = stringResource(R.string.network_status_auto_retrieval),
                 value = settingValue(state.autoRetrieveEnabled),
@@ -269,7 +275,9 @@ fun NetworkStatusBottomSheet(
                     value = formatTimestamp(timestamp),
                 )
             }
-            state.nextCheckAtMs?.takeIf { state.status != OfflineMessagesStatus.CHECKING }?.let { timestamp ->
+            state.nextCheckAtMs?.takeIf {
+                state.status != OfflineMessagesStatus.CHECKING && state.autoRetrieveEnabled == true
+            }?.let { timestamp ->
                 NetworkStatusDetailRow(
                     label = stringResource(R.string.network_status_next_check),
                     value = formatTimestamp(timestamp),
@@ -493,12 +501,20 @@ private fun readinessText(readiness: NetworkReadiness): StatusText =
             )
     }
 
+private fun NetworkStatusUiState.hasFailureWithCooldown(): Boolean =
+    coolingDown &&
+        failure != RelayFailure.NONE &&
+        (status == OfflineMessagesStatus.FAILURE || status == OfflineMessagesStatus.COOLDOWN)
+
 @Composable
 private fun offlineMessageText(state: NetworkStatusUiState): StatusText {
+    if (state.hasFailureWithCooldown()) return failureText(state.failure)
     val effectiveStatus =
         when {
             state.status == OfflineMessagesStatus.CHECKING -> OfflineMessagesStatus.CHECKING
             state.status == OfflineMessagesStatus.DISABLED -> OfflineMessagesStatus.DISABLED
+            state.status == OfflineMessagesStatus.FAILURE -> OfflineMessagesStatus.FAILURE
+            state.coolingDown && state.autoRetrieveEnabled == false -> OfflineMessagesStatus.DISABLED
             state.coolingDown -> OfflineMessagesStatus.COOLDOWN
             state.status == OfflineMessagesStatus.UNKNOWN && state.autoRetrieveEnabled == false ->
                 OfflineMessagesStatus.DISABLED
@@ -533,7 +549,11 @@ private fun offlineMessageText(state: NetworkStatusUiState): StatusText {
         OfflineMessagesStatus.COOLDOWN ->
             StatusText(
                 stringResource(R.string.network_status_offline_cooldown),
-                stringResource(R.string.network_status_offline_cooldown_detail),
+                if (state.autoRetrieveEnabled == true) {
+                    stringResource(R.string.network_status_offline_cooldown_detail)
+                } else {
+                    stringResource(R.string.network_status_failure_generic_detail)
+                },
             )
         OfflineMessagesStatus.DISABLED ->
             StatusText(

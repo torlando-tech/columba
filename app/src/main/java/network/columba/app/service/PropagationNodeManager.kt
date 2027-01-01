@@ -1479,7 +1479,10 @@ class PropagationNodeManager
             preferredFailure: (String, PropagationState) -> Unit,
             onCandidate: (String) -> Unit,
         ): SyncResult {
-            val identity = contactRepository.activeIdentityHash() ?: return SyncResult.NoRelay
+            // SyncAttempt owns the identity for the whole retrieval. A later read must not
+            // transfer ownership to a different identity.
+            val identity = attempt.identity
+            if (identity == null || contactRepository.activeIdentityHash() != identity) return SyncResult.NoRelay
             val current = currentRelayHashFromDb()
             if (expected != null && expected != current) return SyncResult.NoRelay
             val excluded = automaticExclusions()

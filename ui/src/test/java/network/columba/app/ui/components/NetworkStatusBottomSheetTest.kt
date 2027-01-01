@@ -303,6 +303,45 @@ class NetworkStatusBottomSheetTest {
     }
 
     @Test
+    fun `cooldown preserves known failure explanation`() {
+        render(
+            state =
+                networkState(
+                    status = OfflineMessagesStatus.COOLDOWN,
+                    failure = RelayFailure.NO_PATH,
+                    coolingDown = true,
+                    autoRetrieveEnabled = true,
+                ),
+        )
+
+        composeRule.onNodeWithText(string(R.string.network_status_failure_no_path)).scrollableAssertIsDisplayed()
+        composeRule
+            .onNodeWithText(string(R.string.network_status_failure_no_path_detail))
+            .scrollableAssertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.network_status_offline_cooldown)).scrollableAssertIsDisplayed()
+        composeRule
+            .onNodeWithText(string(R.string.network_status_offline_cooldown_detail))
+            .scrollableAssertIsDisplayed()
+    }
+
+    @Test
+    fun `cooldown does not promise automatic retry when retrieval is disabled`() {
+        render(
+            state =
+                networkState(
+                    status = OfflineMessagesStatus.COOLDOWN,
+                    coolingDown = true,
+                    autoRetrieveEnabled = false,
+                    nextCheckAtMs = 4_000_000_000_000L,
+                ),
+        )
+
+        composeRule.onAllNodesWithText(string(R.string.network_status_offline_cooldown_detail)).assertCountEquals(0)
+        composeRule.onAllNodesWithText(string(R.string.network_status_next_check)).assertCountEquals(0)
+        composeRule.onNodeWithText(string(R.string.network_status_offline_disabled)).scrollableAssertIsDisplayed()
+    }
+
+    @Test
     fun `cooldown has a retry explanation and next-check detail`() {
         render(
             state =

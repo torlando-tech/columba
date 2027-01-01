@@ -15,6 +15,8 @@ import network.columba.app.Screen
 import network.columba.app.ui.screens.ChatsScreen
 import network.columba.app.ui.screens.settings.dialogs.IdentityQrCodeDialog
 import network.columba.app.viewmodel.ChatsViewModel
+import network.columba.app.viewmodel.InterfaceManagementViewModel
+import network.columba.app.viewmodel.NetworkStatusViewModel
 import network.columba.app.viewmodel.IdentityUiState
 import network.columba.app.viewmodel.IdentityViewModel
 import network.columba.app.viewmodel.MapViewModel
@@ -38,6 +40,9 @@ internal fun ChatsBinding(
 ) {
     val context = LocalContext.current
     val chatsViewModel: ChatsViewModel = hiltViewModel()
+    val interfaceViewModel: InterfaceManagementViewModel = hiltViewModel()
+    interfaceViewModel.presentation.Bind()
+    val networkStatusViewModel: NetworkStatusViewModel = hiltViewModel()
     val sharedTextViewModel: SharedTextViewModel = viewModel(viewModelStoreOwner = context as ComponentActivity)
     val sharedImageViewModel: SharedImageViewModel = viewModel(viewModelStoreOwner = context as ComponentActivity)
     val chatsState by chatsViewModel.chatsState.collectAsStateWithLifecycle()
@@ -47,6 +52,8 @@ internal fun ChatsBinding(
     val voiceHistoryState by chatsViewModel.voiceHistoryState.collectAsStateWithLifecycle()
     val isSyncing by chatsViewModel.isSyncing.collectAsStateWithLifecycle()
     val syncProgress by chatsViewModel.syncProgress.collectAsStateWithLifecycle()
+    val networkStatusState by networkStatusViewModel.state.collectAsStateWithLifecycle()
+    val interfaceManagementState by interfaceViewModel.state.collectAsStateWithLifecycle()
     val draftsMap by chatsViewModel.draftsMap.collectAsStateWithLifecycle()
     val isTransportEnabled by chatsViewModel.isTransportEnabled.collectAsStateWithLifecycle()
     val threadsEnabled by chatsViewModel.threadsEnabled.collectAsStateWithLifecycle()
@@ -133,6 +140,8 @@ internal fun ChatsBinding(
         voiceHistoryState = voiceHistoryState,
         isSyncing = isSyncing,
         syncProgress = syncProgress,
+        networkStatusState = networkStatusState,
+        interfaceManagementState = interfaceManagementState,
         draftsMap = draftsMap,
         isTransportEnabled = isTransportEnabled,
         threadsEnabled = threadsEnabled,
@@ -149,6 +158,21 @@ internal fun ChatsBinding(
         onVoiceSearchQueryChange = { chatsViewModel.voiceSearchQuery.value = it },
         onSegmentSelected = { chatsViewModel.selectedSegment.value = it },
         onSyncNow = chatsViewModel::syncFromPropagationNode,
+        onManageInterfaces = {
+            navController.navigate(AppDestination.INTERFACE_MANAGEMENT.routePattern) {
+                launchSingleTop = true
+            }
+        },
+        onManageRelays = {
+            navController.navigate(AppDestination.PROPAGATION_NODES.routePattern) {
+                launchSingleTop = true
+            }
+        },
+        onConnectionDiagnostics = {
+            navController.navigate(AppDestination.NETWORK_STATUS.routePattern) {
+                launchSingleTop = true
+            }
+        },
         onRecordClick = chatsViewModel::openCallHistory,
         onRetryVoiceHistory = chatsViewModel::retryVoiceHistory,
         onSaveToContacts = chatsViewModel::saveToContacts,

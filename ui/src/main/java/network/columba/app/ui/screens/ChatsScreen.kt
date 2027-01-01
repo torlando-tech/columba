@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.MarkEmailUnread
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Star
@@ -94,11 +95,14 @@ import network.columba.app.data.model.CallHistoryRecord
 import network.columba.app.service.SyncProgress
 import network.columba.app.viewmodel.CallHistoryNavigation
 import network.columba.app.viewmodel.ChatsState
+import network.columba.app.viewmodel.InterfaceManagementState
+import network.columba.app.viewmodel.NetworkStatusUiState
 import network.columba.app.viewmodel.VoiceHistoryState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import network.columba.app.ui.components.NetworkStatusBottomSheet
 import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.model.ChatCardThreadsUi
 import network.columba.app.navigation.NEW_THREAD_ARG
@@ -154,6 +158,8 @@ fun ChatsScreen(
     voiceHistoryState: VoiceHistoryState = VoiceHistoryState(),
     isSyncing: Boolean = false,
     syncProgress: SyncProgress = SyncProgress.Idle,
+    networkStatusState: NetworkStatusUiState = NetworkStatusUiState(),
+    interfaceManagementState: InterfaceManagementState = InterfaceManagementState(),
     draftsMap: Map<String, String> = emptyMap(),
     isTransportEnabled: Boolean = false,
     threadsEnabled: Boolean = false,
@@ -173,6 +179,9 @@ fun ChatsScreen(
     onVoiceSearchQueryChange: (String) -> Unit = {},
     onSegmentSelected: (ChatsSegment) -> Unit = {},
     onSyncNow: () -> Unit = {},
+    onManageInterfaces: () -> Unit = {},
+    onManageRelays: () -> Unit = {},
+    onConnectionDiagnostics: () -> Unit = {},
     onRecordClick: (CallHistoryRecord) -> Unit = {},
     onRetryVoiceHistory: () -> Unit = {},
     onSaveToContacts: (Conversation) -> Unit = {},
@@ -222,6 +231,8 @@ fun ChatsScreen(
     // Sync status bottom sheet state
     var showSyncStatusSheet by remember { mutableStateOf(false) }
     val syncStatusSheetState = rememberModalBottomSheetState()
+    var showNetworkStatusSheet by remember { mutableStateOf(false) }
+    val networkStatusSheetState = rememberModalBottomSheetState()
 
     // Threads P2: thread sheet opened from a card ("View all")
     var threadSheetConversation by remember { mutableStateOf<Conversation?>(null) }
@@ -310,6 +321,12 @@ fun ChatsScreen(
                     ),
                 additionalActions = {
                     if (effectiveSegment == ChatsSegment.TEXT) {
+                    IconButton(onClick = { showNetworkStatusSheet = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Wifi,
+                            contentDescription = stringResource(R.string.network_status_open),
+                        )
+                    }
                     // QR Code button
                     IconButton(onClick = { showQrBottomSheet = true }) {
                         Icon(
@@ -768,6 +785,19 @@ fun ChatsScreen(
                 syncProgress = syncProgress,
                 onDismiss = { showSyncStatusSheet = false },
                 sheetState = syncStatusSheetState,
+            )
+        }
+
+        if (showNetworkStatusSheet) {
+            NetworkStatusBottomSheet(
+                state = networkStatusState,
+                interfaceState = interfaceManagementState,
+                sheetState = networkStatusSheetState,
+                onDismiss = { showNetworkStatusSheet = false },
+                onCheckNow = onSyncNow,
+                onManageInterfaces = onManageInterfaces,
+                onManageRelays = onManageRelays,
+                onConnectionDiagnostics = onConnectionDiagnostics,
             )
         }
 

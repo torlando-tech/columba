@@ -135,6 +135,16 @@ class SettingsRepository
                 .filter { it.identity == identity }
                 .associateBy { it.relay }
 
+        internal fun automaticRelayHistoryFlow(identity: String): Flow<Map<String, AutomaticRelayHealth>> =
+            settingsStore.data
+                .map { preferences ->
+                    preferences[relayHistoryKey].orEmpty()
+                        .mapNotNull(AutomaticRelayHealth::decode)
+                        .filter { it.identity == identity }
+                        .associateBy { it.relay }
+                }
+                .distinctUntilChanged()
+
         internal suspend fun saveAutomaticRelayHealth(record: AutomaticRelayHealth) {
             settingsStore.edit { prefs ->
                 val others = prefs[relayHistoryKey].orEmpty()

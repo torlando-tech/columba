@@ -1,0 +1,258 @@
+package network.columba.app.viewmodel
+
+import androidx.arch.core.executor.testing.InstantTaskExecutorRule
+import io.mockk.every
+import io.mockk.mockk
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import network.columba.app.data.repository.CallHistoryRepository
+import network.columba.app.repository.AutomaticRelayHealth
+import network.columba.app.repository.SettingsRepository
+import network.columba.app.rns.api.RnsCore
+import network.columba.app.rns.api.model.NetworkStatus
+import network.columba.app.service.PropagationNodeManager
+import network.columba.app.service.RelayInfo
+import network.columba.app.service.RelayLoadState
+import network.columba.app.service.SyncProgress
+import network.columba.app.service.SyncResult
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class NetworkStatusViewModelTest {
+    @get:Rule
+    val instantExecutorRule = InstantTaskExecutorRule()
+
+    private val dispatcher = StandardTestDispatcher()
+    private val now = 1_000_000L
+    private val clock = Clock.fixed(Instant.ofEpochMilli(now), ZoneOffset.UTC)
+    private val settingsRepository = mockk<SettingsRepository>()
+    private val propagationNodeManager = mockk<PropagationNodeManager>()
+    private val rnsCore = mockk<RnsCore>()
+    private val callHistoryRepository = mockk<CallHistoryRepository>()
+    private val identity = MutableStateFlow<String?>("identity-a")
+    private val relayState =
+        MutableStateFlow<RelayLoadState>(RelayLoadState.Loaded(relay()))
+    private val preferredRelayHashes = MutableStateFlow(emptySet<String>())
+    private val autoSelectEnabled = MutableStateFlow(true)
+    private val autoRetrieveEnabled = MutableStateFlow(true)
+    private val retrievalIntervalSeconds = MutableStateFlow(3600)
+    private val syncProgress = MutableStateFlow<SyncProgress>(SyncProgress.Idle)
+    private val networkStatus = MutableStateFlow<NetworkStatus>(NetworkStatus.READY)
+    private val history = MutableStateFlow<Map<String, AutomaticRelayHealth>>(emptyMap())
+    private val manualResults = MutableSharedFlow<SyncResult>(replay = 1)
+
+    @Before
+    fun setup() {
+        Dispatchers.setMain(dispatcher)
+        every { callHistoryRepository.observeActiveIdentityHash() } returns identity
+        every { propagationNodeManager.currentRelayState } returns relayState
+        every { propagationNodeManager.preferredRelayHashes } returns preferredRelayHashes
+        every { propagationNodeManager.syncProgress } returns syncProgress
+        every { propagationNodeManager.manualSyncResult } returns manualResults
+        every { rnsCore.networkStatus } returns networkStatus
+        every { settingsRepository.autoSelectPropagationNodeFlow } returns autoSelectEnabled
+        every { settingsRepository.autoRetrieveEnabledFlow } returns autoRetrieveEnabled
+        every { settingsRepository.retrievalIntervalSecondsFlow } returns retrievalIntervalSeconds
+        every { settingsRepository.automaticRelayHistoryFlow(any()) } returns history
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    private fun viewModel() =
+        NetworkStatusViewModel(
+            settingsRepository = settingsRepository,
+            propagationNodeManager = propagationNodeManager,
+            rnsCore = rnsCore,
+            callHistoryRepository = callHistoryRepository,
+            timeProvider = clock,
+        )
+
+    private fun relay(
+        hash: String = "relay-a",
+        name: String = "Relay A",
+        automatic: Boolean = true,
+    ) = RelayInfo(
+        destinationHash = hash,
+        displayName = name,
+        hops = 1,
+        isAutoSelected = automatic,
+        lastSeenTimestamp = 0L,
+    )
+
+    private fun health(
+        reason: String,
+        identity: String = "identity-a",
+        relay: String = "relay-a",
+        attempted: Long = now - 1_000L,
+        succeeded: Long? = null,
+        failures: Int = 1,
+        retryAt: Long = now - 1L,
+    ) = AutomaticRelayHealth(
+        identity = identity,
+        relay = relay,
+        attempted = attempted,
+        succeeded = succeeded,
+        failures = failures,
+        reason = reason,
+        retryAt = retryAt,
+    )
+
+    @Test
+    fun `first attempt is unknown without current relay health`() = runTest {
+        val state = viewModel().state.first { it.relayName == "Relay A" }
+
+        assertEquals(NetworkReadiness.READY, state.readiness)
+        assertEquals(RelaySelection.AUTOMATIC, state.relaySelection)
+        assertEquals(OfflineMessagesStatus.UNKNOWN, state.status)
+        assertEquals(RelayFailure.NONE, state.failure)
+        assertNull(state.lastAttemptAtMs)
+        assertNull(state.lastConfirmedAtMs)
+        assertNull(state.nextCheckAtMs)
+    }
+
+    @Test
+    fun `complete empty check is success from health evidence`() = runTest {
+        history.value =
+            mapOf(
+                "relay-a" to
+                    health(
+                        reason = "complete",
+                        succeeded = now - 500L,
+                        failures = 0,
+                        retryAt = 0L,
+                    ),
+            )
+
+        val state = viewModel().state.first { it.status == OfflineMessagesStatus.SUCCESS }
+
+        assertEquals(now - 1_000L, state.lastAttemptAtMs)
+        assertEquals(now - 500L, state.lastConfirmedAtMs)
+        assertEquals(RelayFailure.NONE, state.failure)
+        assertFalse(state.coolingDown)
+    }
+
+    @Test
+    fun `timeout is a failure when no finite retry is pending`() = runTest {
+        history.value = mapOf("relay-a" to health(reason = "timeout"))
+
+        val state = viewModel().state.first { it.status == OfflineMessagesStatus.FAILURE }
+
+        assertEquals(RelayFailure.TIMEOUT, state.failure)
+        assertEquals(now - 1_000L, state.lastAttemptAtMs)
+        assertNull(state.nextCheckAtMs)
+        assertFalse(state.coolingDown)
+    }
+
+    @Test
+    fun `no relay distinguishes waiting and no candidate`() = runTest {
+        relayState.value = RelayLoadState.Loaded(null)
+        autoSelectEnabled.value = false
+        val model = viewModel()
+
+        val noCandidate = model.state.first { it.relaySelection == RelaySelection.NONE }
+        assertEquals(OfflineMessagesStatus.NO_CANDIDATE, noCandidate.status)
+
+        autoSelectEnabled.value = true
+        val waiting = model.state.first { it.relaySelection == RelaySelection.WAITING_FOR_CANDIDATE }
+        assertEquals(OfflineMessagesStatus.WAITING_FOR_CANDIDATE, waiting.status)
+    }
+
+    @Test
+    fun `finite future retry is cooldown with next check`() = runTest {
+        val retryAt = now + 60_000L
+        history.value = mapOf("relay-a" to health(reason = "no_path", retryAt = retryAt))
+
+        val state = viewModel().state.first { it.status == OfflineMessagesStatus.COOLDOWN }
+
+        assertEquals(RelayFailure.NO_PATH, state.failure)
+        assertEquals(retryAt, state.nextCheckAtMs)
+        assertEquals(true, state.coolingDown)
+    }
+
+    @Test
+    fun `manual failure is projected without health evidence`() = runTest {
+        manualResults.tryEmit(SyncResult.Error(UiMessage.Raw("denied"), 0xf4))
+
+        val state = viewModel().state.first { it.failure == RelayFailure.ACCESS_DENIED }
+
+        assertEquals(OfflineMessagesStatus.FAILURE, state.status)
+        assertNull(state.lastAttemptAtMs)
+        assertNull(state.nextCheckAtMs)
+    }
+
+    @Test
+    fun `disabled automatic retrieval is explicit`() = runTest {
+        autoRetrieveEnabled.value = false
+
+        val state = viewModel().state.first { it.autoRetrieveEnabled == false }
+
+        assertEquals(OfflineMessagesStatus.DISABLED, state.status)
+    }
+
+    @Test
+    fun `relay switch clears previous relay health immediately`() = runTest {
+        history.value =
+            mapOf(
+                "relay-a" to
+                    health(
+                        reason = "complete",
+                        succeeded = now - 500L,
+                        failures = 0,
+                        retryAt = 0L,
+                    ),
+            )
+        val model = viewModel()
+        model.state.first { it.status == OfflineMessagesStatus.SUCCESS }
+
+        relayState.value = RelayLoadState.Loaded(relay(hash = "relay-b", name = "Relay B"))
+
+        val switched = model.state.first { it.relayName == "Relay B" && it.lastAttemptAtMs == null }
+        assertEquals(OfflineMessagesStatus.UNKNOWN, switched.status)
+        assertEquals(RelayFailure.NONE, switched.failure)
+        assertNull(switched.lastConfirmedAtMs)
+        assertNull(switched.nextCheckAtMs)
+    }
+
+    @Test
+    fun `identity switch clears previous identity health immediately`() = runTest {
+        history.value =
+            mapOf(
+                "relay-a" to
+                    health(
+                        reason = "complete",
+                        succeeded = now - 500L,
+                        failures = 0,
+                        retryAt = 0L,
+                    ),
+            )
+        val model = viewModel()
+        model.state.first { it.status == OfflineMessagesStatus.SUCCESS }
+
+        identity.value = "identity-b"
+
+        val switched = model.state.first { it.relayName == "Relay A" && it.lastAttemptAtMs == null }
+        assertEquals(OfflineMessagesStatus.UNKNOWN, switched.status)
+        assertEquals(RelayFailure.NONE, switched.failure)
+        assertNull(switched.lastConfirmedAtMs)
+        assertNull(switched.nextCheckAtMs)
+    }
+}

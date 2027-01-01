@@ -3,28 +3,31 @@ package network.columba.app.telemetry
 import android.content.Context
 import android.util.Log
 import io.sentry.AsyncHttpTransportFactory
+import io.sentry.Hint
 import io.sentry.ITransportFactory
 import io.sentry.NoOpLogger
 import io.sentry.SendCachedEnvelopeFireAndForgetIntegration
 import io.sentry.SendFireAndForgetEnvelopeSender
 import io.sentry.Sentry
+import io.sentry.SentryEvent
 import io.sentry.SentryLevel
 import io.sentry.SentryOptions
 import io.sentry.UncaughtExceptionHandlerIntegration
+import io.sentry.android.core.AnrIntegrationFactory
+import io.sentry.android.core.BuildInfoProvider
 import io.sentry.android.core.SentryAndroidOptions
-import io.sentry.cache.EnvelopeCache
+import io.sentry.android.core.cache.AndroidEnvelopeCache
+import io.sentry.hints.AbnormalExit
+import io.sentry.hints.Backfillable
+import io.sentry.protocol.Mechanism
+import io.sentry.protocol.SentryException
 import io.sentry.util.DebugMetaPropertiesApplier
+import io.sentry.util.HintUtils
 import network.columba.app.BuildConfig
 import java.io.File
 import java.util.Properties
 
-/**
- * Opt-in managed crashes and main-thread stalls only. Deliberately uses the core SDK, not
- * SentryAndroid: no Android device/installation collectors, native minidumps, historical ANR
- * reports, logcat/Timber, screenshots, view hierarchy, replay or performance integrations.
- * Automatic capture is the Java uncaught-exception handler plus the consent-scoped
- * [AnrWatchdog] stall events.
- */
+/** Opt-in JVM crashes and SDK ANRs with an explicit integration and payload allowlist. */
 internal class SentryCrashReporter(
     private val dsn: String = BuildConfig.SENTRY_DSN,
     private val transportFactory: ITransportFactory = AsyncHttpTransportFactory(),
@@ -36,8 +39,6 @@ internal class SentryCrashReporter(
 
     @Volatile
     private var consent: SentryConsent? = null
-
-    private var anrWatchdog: AnrWatchdog? = null
 
     @Synchronized
     override fun configure(
@@ -58,8 +59,6 @@ internal class SentryCrashReporter(
             val previous = consent
             previous?.revoke()
             consent = null
-            anrWatchdog?.stop()
-            anrWatchdog = null
             MemoryDiagnostics.stop()
             needsCachePurge = true
             try {
@@ -108,6 +107,8 @@ internal class SentryCrashReporter(
                 proguardUuid = buildUuid,
             )
         try {
+            val startedAt = System.currentTimeMillis()
+            val since = checkNotNull(consentStore).reportingSince(buildUuid ?: BuildConfig.VERSION_CODE.toString(), startedAt)
             val options =
                 SentryAndroidOptions().apply {
                     dsn = this@SentryCrashReporter.dsn
@@ -119,6 +120,9 @@ internal class SentryCrashReporter(
                     setLogger(NoOpLogger.getInstance())
                     isSendDefaultPii = false
                     isAttachServerName = false
+                    isAnrEnabled = true
+                    isReportHistoricalAnrs = false
+                    isAttachAnrThreadDump = false
                     isAttachThreads = false
                     isAttachStacktrace = false
                     isSendModules = false
@@ -157,15 +161,15 @@ internal class SentryCrashReporter(
                         SentryOptions.BeforeSendCallback { event, hint ->
                             if (!epoch.granted) return@BeforeSendCallback null
                             hint.clearAttachments()
-                            event.contexts[SentryPrivacyPolicy.MEMORY_CONTEXT] = MemoryDiagnostics.snapshot()
-                            policy.event(event)
+                            policy.sanitizeCapture(event, hint, since, startedAt)
                         }
                     cacheDirPath = File(context.cacheDir, PRIVATE_CACHE).absolutePath
-                    setEnvelopeDiskCache(SentryPrivacyCache(epoch, policy, serializer, EnvelopeCache.create(this)))
+                    setEnvelopeDiskCache(SentryPrivacyCache(epoch, policy, serializer, AndroidEnvelopeCache(this)))
                     setTransportGate(io.sentry.transport.ITransportGate { epoch.granted })
                     setTransportFactory(SentryPrivacyTransportFactory(epoch, policy, this@SentryCrashReporter.transportFactory))
                     integrations.clear()
                     addIntegration(UncaughtExceptionHandlerIntegration())
+                    addIntegration(AnrIntegrationFactory.create(context, BuildInfoProvider(logger)))
                     addIntegration(
                         SendCachedEnvelopeFireAndForgetIntegration(
                             SendFireAndForgetEnvelopeSender { cacheDirPath },
@@ -184,20 +188,9 @@ internal class SentryCrashReporter(
                     if (consent === epoch) Sentry.captureMessage(SentryPrivacyPolicy.HIGH_MEMORY_MESSAGE, SentryLevel.WARNING)
                 }
             }
-            anrWatchdog =
-                AnrWatchdog(
-                    context,
-                    onStall = { stall ->
-                        epoch.ifGranted {
-                            if (consent === epoch) Sentry.captureException(stall)
-                        }
-                    },
-                ).also { it.start() }
         } catch (e: Exception) {
             epoch.revoke()
             consent = null
-            anrWatchdog?.stop()
-            anrWatchdog = null
             MemoryDiagnostics.stop()
             Sentry.close()
             Log.w(TAG, "Crash reporting initialization failed", e)
@@ -240,4 +233,44 @@ internal class SentryCrashReporter(
                 false
             }
     }
+}
+
+/**
+ * SDK watchdog events already carry an exception. Android 11+ exit records arrive on the
+ * next launch as a thread list. Never enrich a previous process with this process's memory.
+ * Check the original time before rounding it for transport.
+ */
+internal fun SentryPrivacyPolicy.sanitizeCapture(
+    event: SentryEvent,
+    hint: Hint,
+    since: Long,
+    startedAt: Long,
+): SentryEvent? {
+    val source = HintUtils.getSentrySdkHint(hint)
+    if (source !is Backfillable) {
+        event.contexts[SentryPrivacyPolicy.MEMORY_CONTEXT] = MemoryDiagnostics.snapshot()
+        return this.event(event)
+    }
+    val exit = source as? AbnormalExit ?: return null
+    val timestamp = exit.timestamp() ?: return null
+    if (timestamp <= since || timestamp > startedAt || timestamp != event.timestamp.time) return null
+    val main = event.threads?.singleOrNull { it.isMain == true } ?: return null
+    val stack = main.stacktrace?.takeIf { !it.frames.isNullOrEmpty() } ?: return null
+    val anr =
+        SentryException().apply {
+            type = "ApplicationNotResponding"
+            mechanism =
+                Mechanism().apply {
+                    type = "AppExitInfo"
+                    isHandled = false
+                }
+            stacktrace = stack
+        }
+    return this.event(
+        SentryEvent(event.timestamp).apply {
+            eventId = event.eventId
+            level = SentryLevel.FATAL
+            exceptions = listOf(anr)
+        },
+    )
 }

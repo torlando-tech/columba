@@ -19,7 +19,8 @@ class FakeAdb:
     """Fake device client recording commands; no real adb process is touched."""
 
     def __init__(self, package="network.columba.app", props=None, installed=None,
-                 marker=False, running=False, logtext="", uid="10123"):
+                 marker=False, running=False, logtext="", uid="10123",
+                 comm_names=None, consent_granted=False):
         self.package = package
         self.serial = None
         self.root_mode = False
@@ -29,6 +30,8 @@ class FakeAdb:
         self.running = running
         self.logtext = logtext
         self.uid = uid
+        self.comm_names = comm_names or {}
+        self.consent_granted = consent_granted
         self.calls = []
 
     def shell(self, command, timeout=60.0):
@@ -59,6 +62,15 @@ class FakeAdb:
             if self.running and target == self.package + ":reticulum":
                 return "5678"
             return ""
+        if command.startswith("ls /proc/1234/task"):
+            return "\n".join(self.comm_names)
+        if command.startswith("cat /proc/1234/task/") and command.endswith("/comm"):
+            tid = command.split("/")[4]
+            return self.comm_names.get(tid, "")
+        if command.endswith("shared_prefs/crash_data.xml"):
+            return 'crash_reporting_consent" value="true' if self.consent_granted else ""
+        if command.startswith("cat files/reticulum/"):
+            return "type = TCPClientInterface\n"
         if command.startswith("ps -A"):
             return ""
         return ""
@@ -66,6 +78,47 @@ class FakeAdb:
 
 def fake_result(returncode=0, stdout="", stderr=""):
     return mock.Mock(returncode=returncode, stdout=stdout, stderr=stderr)
+
+
+class ArmStateTests(unittest.TestCase):
+    def spec(self, sentry=True):
+        return {"package": "network.columba.app", "sentry": sentry}
+
+    def adb_with_threads(self, *names):
+        return FakeAdb(running=True, comm_names={str(i + 1): name for i, name in enumerate(names)})
+
+    def test_detects_sentry_watchdog_thread(self):
+        adb = self.adb_with_threads("|ANR-WatchDog|")
+        with self.assertRaisesRegex(dc.DeviceError, "diagnostics initialized without consent"):
+            vm.verify_arm_state(adb, self.spec())
+
+    def test_detects_linux_truncated_shared_memory_sampler_thread(self):
+        full_name = "columba-memory-diagnostics"
+        truncated_name = full_name.encode("ascii")[:15].decode("ascii")
+        self.assertEqual("columba-memory-", truncated_name)
+        adb = self.adb_with_threads(truncated_name)
+        with self.assertRaisesRegex(dc.DeviceError, "diagnostics initialized without consent"):
+            vm.verify_arm_state(adb, self.spec())
+
+    def test_unreadable_thread_list_cannot_verify_diagnostics(self):
+        with self.assertRaisesRegex(dc.DeviceError, "without readable app threads"):
+            vm.verify_arm_state(self.adb_with_threads(), self.spec())
+
+    def test_no_sentry_build_must_also_have_no_sampler(self):
+        with self.assertRaisesRegex(dc.DeviceError, "diagnostics initialized without consent"):
+            vm.verify_arm_state(self.adb_with_threads("columba-memory-"), self.spec(sentry=False))
+
+    def test_consent_alone_fails_even_if_no_sampler_is_running(self):
+        adb = self.adb_with_threads("main")
+        adb.consent_granted = True
+        with self.assertRaisesRegex(dc.DeviceError, "consent must stay off"):
+            vm.verify_arm_state(adb, self.spec())
+
+    def test_clean_no_consent_state_has_neither_diagnostic_thread(self):
+        state = vm.verify_arm_state(self.adb_with_threads("main"), self.spec())
+        self.assertFalse(state["crash_reporting_consent_granted"])
+        self.assertFalse(state["watchdog_thread_present"])
+        self.assertFalse(state["memory_sampler_thread_present"])
 
 
 class GuardTests(unittest.TestCase):

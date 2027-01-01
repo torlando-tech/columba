@@ -654,9 +654,10 @@ dependencies {
     implementation(libs.room)
     ksp(libs.room.compiler)
 
-    // Core SDK pipeline only: integrations are set explicitly, so no Android auto-collectors,
-    // NDK dumps, replay or performance SDKs. sentry-android-core is required solely for
-    // SentryAndroidOptions: Sentry.init refuses plain SentryOptions on Android (SDK 8.x guard).
+    // Core SDK pipeline only: integrations are set explicitly, with no broad Android
+    // auto-collectors, NDK dumps, replay or performance SDKs. ANR detection and recent
+    // process-exit reporting are configured by SentryCrashReporter. sentry-android-core is
+    // required for SentryAndroidOptions: Sentry.init refuses plain SentryOptions on Android.
     // The noSentry flavor contains no SDK; keep autoInstallation disabled above.
     "sentryImplementation"("io.sentry:sentry-android-core:8.31.0")
 

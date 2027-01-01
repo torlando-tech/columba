@@ -42,8 +42,6 @@ import network.columba.app.rns.api.util.PropagationTransferLimitParser
 import network.columba.app.rns.api.util.ThreadFieldCodec
 import network.columba.app.rns.api.util.toHex
 import network.columba.app.rns.host.util.PeerNameResolver
-import network.columba.app.telemetry.MemoryDiagnosticCounter
-import network.columba.app.telemetry.MemoryDiagnostics
 import network.columba.app.ui.model.parseReplyToFromFields
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -120,10 +118,6 @@ class MessageCollector
         // Message id -> earliest wall-clock time its notification may be retried after a
         // failed post (see NOTIFICATION_RETRY_BACKOFF_MS).
         private val notificationRetryAfter = ConcurrentHashMap<String, Long>()
-
-        init {
-            MemoryDiagnostics.registerCounter(MemoryDiagnosticCounter.PEER_NAMES) { peerNames.size }
-        }
 
         // Statistics for monitoring
         private val _messagesCollected = MutableStateFlow(0)

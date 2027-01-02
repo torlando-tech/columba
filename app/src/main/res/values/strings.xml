@@ -338,6 +338,10 @@
     <string name="debug_dialog_interface_offline">Interface Offline</string>
     <string name="debug_service_unavailable">Service unavailable</string>
     <string name="debug_network_status_unknown">Unknown</string>
+    <string name="onboarding_skip_starting">Starting Reticulum…</string>
+    <string name="onboarding_skip_ownership_failed">Columba could not check whether another app manages Reticulum. Try again or return to setup.</string>
+    <string name="onboarding_skip_start_failed">Columba could not finish starting Reticulum. Try again or return to setup.</string>
+    <string name="onboarding_skip_retry">Try again</string>
     <string name="onboarding_save_failed">Failed to save</string>
 
     <!-- i18n ticket 10: utils, services, data models -->

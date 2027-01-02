@@ -3,6 +3,9 @@ package network.columba.app.navigation
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -14,6 +17,7 @@ import androidx.navigation.NavHostController
 import kotlinx.coroutines.flow.receiveAsFlow
 import network.columba.app.R
 import network.columba.app.Screen
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.screens.onboarding.OnboardingInterfaceType
 import network.columba.app.ui.screens.onboarding.OnboardingPagerScreen
 import network.columba.app.ui.screens.settings.dialogs.IdentityQrCodeDialog
@@ -64,6 +68,32 @@ internal fun OnboardingBinding(navController: NavHostController) {
                 onboardingViewModel.toggleInterface(OnboardingInterfaceType.BLE)
             }
         }
+    val skip = {
+        onboardingViewModel.skipOnboarding { onboardingViewModel.completed.trySend(false) }
+    }
+    if (!onboardingState.verificationPending) {
+        if (onboardingState.isSaving) {
+            ScrollableAlertDialog(
+                onDismissRequest = {},
+                icon = { CircularProgressIndicator() },
+                title = { Text(stringResource(R.string.onboarding_skip_starting)) },
+                confirmButton = {},
+            )
+        } else {
+            onboardingState.error?.let { error ->
+                ScrollableAlertDialog(
+                    onDismissRequest = onboardingViewModel::dismissSkipError,
+                    text = { Text(error.resolve(context)) },
+                    confirmButton = {
+                        TextButton(onClick = skip) { Text(stringResource(R.string.onboarding_skip_retry)) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = onboardingViewModel::dismissSkipError) { Text(stringResource(R.string.cancel)) }
+                    },
+                )
+            }
+        }
+    }
     OnboardingPagerScreen(
         currentPage = onboardingState.currentPage,
         isLoading = onboardingState.isLoading,
@@ -134,9 +164,7 @@ internal fun OnboardingBinding(navController: NavHostController) {
                 },
             )
         },
-        onSkip = {
-            onboardingViewModel.skipOnboarding { onboardingViewModel.completed.trySend(false) }
-        },
+        onSkip = skip,
         onCheckInitialBatteryState = {
             onboardingViewModel.checkBatteryOptimizationStatus(context)
         },

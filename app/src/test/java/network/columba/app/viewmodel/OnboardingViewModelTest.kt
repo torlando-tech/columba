@@ -560,7 +560,6 @@ class OnboardingViewModelTest {
     @Test
     fun `skipOnboarding keeps the stored level when the initial read failed`() =
         runTest {
-            coEvery { mockInterfaceConfigManager.applyInterfaceChanges() } returns Result.success(Unit)
             coEvery { mockSettingsRepository.notificationPrivacyLevelFlow } throws IllegalStateException("read failed")
             val viewModel = createViewModel()
             advanceUntilIdle()
@@ -833,8 +832,8 @@ class OnboardingViewModelTest {
         runTest {
             val viewModel = createViewModel()
             coEvery { mockIdentityRepository.getActiveIdentitySync() } returns null
-            val existingAuto = InterfaceConfig.AutoInterface(name = "Local WiFi", enabled = true)
-            every { mockInterfaceRepository.allInterfaces } returns MutableStateFlow(listOf(existingAuto))
+            val existingAuto = createInterfaceEntity(1, "AutoInterface", "Local WiFi")
+            every { mockInterfaceRepository.allInterfaceEntities } returns MutableStateFlow(listOf(existingAuto))
             advanceUntilIdle()
 
             var callbackCalled = false
@@ -1347,34 +1346,116 @@ class OnboardingViewModelTest {
             advanceUntilIdle()
 
             coVerify(exactly = 0) { mockInterfaceRepository.insertInterface(any()) }
-            coVerify(exactly = 0) { mockInterfaceConfigManager.applyInterfaceChanges() }
+            coVerify(exactly = 0) { mockInterfaceConfigManager.applyForOnboarding() }
             assertTrue(vm.state.value.hasCompletedOnboarding)
         }
 
     @Test
-    fun `skip before ownership check cannot mutate interfaces`() =
+    fun `early skip waits for ownership and leaves a shared client untouched`() =
         runTest {
-            val ownershipRelease = CompletableDeferred<Unit>()
-            coEvery { transportAdmin.isSharedInstanceAvailable() } coAnswers {
-                ownershipRelease.await()
-                true
-            }
+            val ownership = CompletableDeferred<Boolean>()
+            coEvery { transportAdmin.isSharedInstanceAvailable() } coAnswers { ownership.await() }
             val vm = createViewModel()
             runCurrent()
-            assertFalse(vm.state.value.interfacesReadOnly)
             var completed = false
+            vm.skipOnboarding { completed = true }
+            runCurrent()
+            assertFalse(completed)
+            assertTrue(vm.state.value.isSaving)
+            ownership.complete(true)
+            advanceUntilIdle()
+            assertTrue(completed)
+            assertTrue(vm.state.value.interfacesReadOnly)
+            coVerify(exactly = 0) { mockInterfaceRepository.insertInterface(any()) }
+            coVerify(exactly = 0) { mockInterfaceRepository.toggleInterfaceEnabled(any(), any()) }
+            coVerify(exactly = 0) { mockInterfaceConfigManager.applyForOnboarding() }
+        }
 
-            try {
-                vm.skipOnboarding { completed = true }
-                runCurrent()
-
-                assertTrue(completed)
-                coVerify(exactly = 0) { mockInterfaceRepository.insertInterface(any()) }
-                coVerify(exactly = 0) { mockInterfaceConfigManager.applyInterfaceChanges() }
-            } finally {
-                ownershipRelease.complete(Unit)
-                runCurrent()
+    @Test
+    fun `early skip enables only local discovery and waits for Reticulum before navigating`() =
+        runTest {
+            val ownership = CompletableDeferred<Boolean>()
+            val ready = CompletableDeferred<Unit>()
+            coEvery { transportAdmin.isSharedInstanceAvailable() } coAnswers { ownership.await() }
+            coEvery { mockInterfaceConfigManager.applyForOnboarding() } coAnswers {
+                ready.await()
+                Result.success(Unit)
             }
+            every { mockInterfaceRepository.allInterfaceEntities } returns
+                MutableStateFlow(
+                    listOf(
+                        createInterfaceEntity(1, "AutoInterface", "Auto Discovery", enabled = false),
+                        createInterfaceEntity(2, "AndroidBLE", "Bluetooth LE", enabled = false),
+                    ),
+                )
+            val vm = createViewModel()
+            runCurrent()
+            var completions = 0
+            vm.skipOnboarding { completions++ }
+            runCurrent()
+            assertTrue(vm.state.value.isSaving)
+            coVerify(exactly = 0) { mockInterfaceRepository.toggleInterfaceEnabled(any(), any()) }
+
+            ownership.complete(false)
+            runCurrent()
+            vm.skipOnboarding { completions++ }
+            runCurrent()
+            assertEquals(0, completions)
+            assertFalse(vm.state.value.hasCompletedOnboarding)
+            coVerify(exactly = 0) { mockSettingsRepository.markOnboardingCompleted() }
+            coVerify(exactly = 1) { mockInterfaceRepository.toggleInterfaceEnabled(1, true) }
+            coVerify(exactly = 0) { mockInterfaceRepository.toggleInterfaceEnabled(2, any()) }
+            coVerify(exactly = 0) { mockInterfaceRepository.insertInterface(any()) }
+            coVerify(exactly = 1) { mockInterfaceConfigManager.applyForOnboarding() }
+
+            ready.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(1, completions)
+            assertTrue(vm.state.value.hasCompletedOnboarding)
+            assertFalse(vm.state.value.isSaving)
+        }
+
+    @Test
+    fun `skip retries failed initialization even with an enabled AutoInterface`() =
+        runTest {
+            every { mockInterfaceRepository.allInterfaceEntities } returns
+                MutableStateFlow(listOf(createInterfaceEntity(1, "AutoInterface", "Auto Discovery")))
+            coEvery { mockInterfaceConfigManager.applyForOnboarding() } returns
+                Result.failure<Unit>(IllegalStateException("restart failed")) andThen Result.success(Unit)
+            val vm = createViewModel()
+            advanceUntilIdle()
+            var completions = 0
+            vm.skipOnboarding { completions++ }
+            advanceUntilIdle()
+            assertEquals(0, completions)
+            assertFalse(vm.state.value.isSaving)
+            assertTrue(vm.state.value.error != null)
+            coVerify(exactly = 0) { mockSettingsRepository.markOnboardingCompleted() }
+            vm.skipOnboarding { completions++ }
+            advanceUntilIdle()
+            assertEquals(1, completions)
+            assertNull(vm.state.value.error)
+            coVerify(exactly = 2) { mockInterfaceConfigManager.applyForOnboarding() }
+        }
+
+    @Test
+    fun `ownership timeout leaves skip retryable without changing interfaces`() =
+        runTest {
+            val ownership = CompletableDeferred<Boolean>()
+            coEvery { transportAdmin.isSharedInstanceAvailable() } coAnswers { ownership.await() }
+            val vm = createViewModel()
+            runCurrent()
+            vm.skipOnboarding { }
+            advanceUntilIdle()
+            assertFalse(vm.state.value.isSaving)
+            assertFalse(vm.state.value.hasCompletedOnboarding)
+            assertTrue(vm.state.value.error != null)
+            coVerify(exactly = 0) { mockInterfaceRepository.insertInterface(any()) }
+            coVerify(exactly = 0) { mockInterfaceConfigManager.applyForOnboarding() }
+            ownership.complete(false)
+            vm.skipOnboarding { }
+            advanceUntilIdle()
+            assertTrue(vm.state.value.hasCompletedOnboarding)
         }
 
     @Test

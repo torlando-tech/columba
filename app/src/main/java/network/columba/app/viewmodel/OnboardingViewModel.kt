@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import network.columba.app.R
 import network.columba.app.data.model.NotificationPrivacyLevel
@@ -182,6 +184,7 @@ class OnboardingViewModel
 
         // Only replay an explicit choice restored from an older setup session.
         private var hasPendingPrivacyChoice = false
+        private val ownershipMutex = Mutex()
 
         init {
             restoreProgress()
@@ -467,19 +470,22 @@ class OnboardingViewModel
                 ?.let { onboardingValueOrNull { JSONArray(it).length() > 0 } }
                 ?: false
 
+        // A fast Skip joins the initial probe. A failed probe leaves ownership unknown
+        // so a later tap can retry without ever writing a shared client's interfaces.
         private suspend fun refreshSharedInstanceState() {
-            try {
-                val available = transportAdmin.isSharedInstanceAvailable()
-                val hosting = transportAdmin.isHostingSharedInstance()
+            ownershipMutex.withLock {
+                if (_state.value.sharedInstanceOwnershipResolved) return
+                val readOnly =
+                    withTimeoutOrNull(10_000L) {
+                        onboardingValueOrNull {
+                            transportAdmin.isSharedInstanceAvailable() && !transportAdmin.isHostingSharedInstance()
+                        }
+                    } ?: return
                 _state.value =
                     _state.value.copy(
-                        interfacesReadOnly = available && !hosting,
+                        interfacesReadOnly = readOnly,
                         sharedInstanceOwnershipResolved = true,
                     )
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (e: Exception) {
-                Log.w(TAG, "Could not read shared-instance ownership", e)
             }
         }
 
@@ -1113,92 +1119,54 @@ class OnboardingViewModel
             return InterfaceSetup(success, tcp, createdTcpId, canModifyInterfaces)
         }
 
-        /**
-         * Skip onboarding with default settings.
-         * Creates only AutoInterface (local WiFi) with default display name.
-         *
-         * Navigates immediately after saving settings, then applies interface changes
-         * in the background. User sees loading state on Chats screen while service starts.
-         *
-         * @param onComplete Callback invoked after skipping
-         */
+        private suspend fun prepareSkipInterfaces() {
+            refreshSharedInstanceState()
+            if (!_state.value.sharedInstanceOwnershipResolved) {
+                throw UiMessageException(UiMessage.Text(R.string.onboarding_skip_ownership_failed))
+            }
+            if (!interfacesWritable) return
+
+            val auto = interfaceRepository.allInterfaceEntities.first().filter { it.type == "AutoInterface" }
+            when {
+                auto.isEmpty() ->
+                    interfaceRepository.insertInterface(InterfaceConfig.AutoInterface(name = "Local WiFi", enabled = true))
+                auto.none { it.enabled } -> interfaceRepository.toggleInterfaceEnabled(auto.first().id, true)
+            }
+
+            // Navigation clears this ViewModel. Wait for live initialization and the saved
+            // snapshot first. Peer restoration continues in the manager's application scope.
+            interfaceConfigManager.applyForOnboarding().onFailure {
+                throw UiMessageException(UiMessage.Text(R.string.onboarding_skip_start_failed), it)
+            }
+        }
+
+        fun dismissSkipError() {
+            _state.value = _state.value.copy(error = null)
+        }
+
+        /** Skip the wizard using local discovery, without opting in to BLE or Internet. */
         fun skipOnboarding(onComplete: () -> Unit) {
-            if (_state.value.isSaving || submitted) return
-            updateProgress { it.copy(isSaving = true, verificationPending = false) }
+            if (_state.value.isLoading || _state.value.isSaving || submitted) return
+            updateProgress { it.copy(isSaving = true, verificationPending = false, error = null) }
             viewModelScope.launch {
                 try {
-                    val canModifyInterfaces = interfacesWritable
-                    // Set default display name
                     val activeIdentity = identityRepository.getActiveIdentitySync()
                     if (activeIdentity != null) {
                         identityRepository
                             .updateDisplayName(activeIdentity.identityHash, DEFAULT_DISPLAY_NAME)
-                            .onSuccess {
-                                Log.d(TAG, "Display name set to default: $DEFAULT_DISPLAY_NAME")
-                            }.onFailure { error ->
-                                Log.e(TAG, "Failed to set default display name", error)
-                            }
+                            .onFailure { Log.e(TAG, "Failed to set default display name", it) }
                     }
-
-                    // Create only AutoInterface for skip (safe default), unless another app owns it.
-                    // Unresolved ownership is also non-writable; Skip remains a safe exit.
-                    if (canModifyInterfaces) {
-                        val existingInterfaces = interfaceRepository.allInterfaces.first()
-                        val hasAutoInterface = existingInterfaces.any { it is InterfaceConfig.AutoInterface }
-                        val auto = interfaceRepository.allInterfaceEntities.first().firstOrNull { it.type == "AutoInterface" }
-                        if (auto != null && !auto.enabled) {
-                            interfaceRepository.toggleInterfaceEnabled(auto.id, true)
-                        } else if (!hasAutoInterface && auto == null) {
-                            interfaceRepository.insertInterface(
-                                InterfaceConfig.AutoInterface(
-                                    name = "Local WiFi",
-                                    enabled = true,
-                                ),
-                            )
-                            Log.d(TAG, "Created default AutoInterface for skip")
-                        }
-                    }
-
                     persistPrivacyChoices()
-
-                    // Mark onboarding as completed
+                    prepareSkipInterfaces()
                     settingsRepository.markOnboardingCompleted()
                     submitted = true
-
-                    // Navigate immediately - user sees loading state on Chats screen
-                    _state.value =
-                        _state.value.copy(
-                            isSaving = false,
-                            hasCompletedOnboarding = true,
-                            verificationPending = false,
-                        )
-                    persistProgress()
-                    Log.d(TAG, "Onboarding skipped, navigating to main screen")
+                    updateProgress { it.copy(isSaving = false, hasCompletedOnboarding = true) }
                     onComplete()
-
-                    // Apply interface changes in background (service restart takes 8-12 seconds)
-                    // User sees "Loading conversations..." while this completes
-                    if (canModifyInterfaces) {
-                        Log.d(TAG, "Applying interface changes in background...")
-                        interfaceConfigManager
-                            .applyInterfaceChanges()
-                            .onSuccess {
-                                Log.d(TAG, "Service restarted with default settings")
-                            }.onFailure { error ->
-                                Log.w(
-                                    TAG,
-                                    "Failed to restart service (settings saved but may need manual restart)",
-                                    error,
-                                )
-                            }
-                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (e: Exception) {
                     Log.e(TAG, "Error skipping onboarding", e)
-                    _state.value =
-                        _state.value.copy(
-                            isSaving = false,
-                            error = e.message?.let { UiMessage.Raw(it) },
-                        )
+                    updateProgress { it.copy(isSaving = false, error = e.toUiMessage(R.string.onboarding_save_failed)) }
                 }
             }
         }

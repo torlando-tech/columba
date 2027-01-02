@@ -85,8 +85,26 @@ class OnboardingPagerScreenTest {
         body(true)
     }
 
-    private fun pageIndex(page: OnboardingPage, @Suppress("UNUSED_PARAMETER") variant: Boolean): Int =
-        OnboardingPage.entries.indexOf(page)
+    private fun pageIndex(
+        page: OnboardingPage,
+        @Suppress("UNUSED_PARAMETER") variant: Boolean,
+    ): Int = OnboardingPage.entries.indexOf(page)
+
+    @Test
+    fun internetContinueStartsVerificationOnce() {
+        var checks = 0
+        composeRule.setContent {
+            OnboardingScreenTestFixtures(
+                crashReportingAvailable = false,
+                currentPage = OnboardingPage.CONNECTIVITY.ordinal,
+                selectedInterfaces = setOf(OnboardingInterfaceType.TCP),
+                verification = OnboardingVerificationStatus(),
+            ).Render(onStartMessaging = { checks++ })
+        }
+        composeRule.onNodeWithText("Continue").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, checks)
+    }
 
     @Test
     fun systemBackFromCompletionReturnsToConnections() {

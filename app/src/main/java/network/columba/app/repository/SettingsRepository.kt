@@ -786,7 +786,7 @@ class SettingsRepository
          * state, keyed by its stable identity hash.
          */
         fun firstChatPanelDismissedFlow(identityHash: String): Flow<Boolean> {
-            val dismissedKey = booleanPreferencesKey("first_chat_panel_dismissed_$identityHash")
+            val dismissedKey = booleanPreferencesKey("first_chat_conversation_seen_$identityHash")
             return context.dataStore.data
                 .map { preferences -> preferences[dismissedKey] ?: false }
                 .distinctUntilChanged()
@@ -794,10 +794,10 @@ class SettingsRepository
 
         /**
          * Mark the first-chat panel as used/dismissed for [identityHash]. Called
-         * when the user takes any first-chat action or starts a conversation.
+         * when the identity has a conversation.
          */
         suspend fun markFirstChatPanelDismissed(identityHash: String) {
-            val dismissedKey = booleanPreferencesKey("first_chat_panel_dismissed_$identityHash")
+            val dismissedKey = booleanPreferencesKey("first_chat_conversation_seen_$identityHash")
             context.dataStore.edit { preferences ->
                 preferences[dismissedKey] = true
             }

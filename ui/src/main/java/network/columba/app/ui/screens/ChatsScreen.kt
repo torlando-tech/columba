@@ -150,8 +150,7 @@ fun ChatsScreen(
     onNewCallClick: () -> Unit = {},
     onNewMessageClick: () -> Unit = {},
     // First-chat guidance (first-message plan §3): shown only for the active
-    // identity's first-use Text state after loading. Any panel action marks
-    // the panel used so it never replays after chats are deleted.
+    // identity's first-use Text state after loading. Only a conversation retires it.
     showFirstChatPanel: Boolean = false,
     firstUseCard: (@Composable () -> Unit)? = null,
     onFirstChatPanelAction: () -> Unit = {},
@@ -498,19 +497,15 @@ fun ChatsScreen(
             !chatsState.isLoading && chatsState.conversations.isEmpty() && showFirstChatPanel -> {
                 FirstChatPanel(
                     onScanQrCode = {
-                        onFirstChatPanelAction()
                         onNavigateToQrScanner()
                     },
                     onEnterAddress = {
-                        onFirstChatPanelAction()
                         onNewMessageClick()
                     },
                     onShareMyAddress = {
-                        onFirstChatPanelAction()
                         showQrCodeDialog = true
                     },
                     onExploreNetwork = {
-                        onFirstChatPanelAction()
                         onExploreNetwork()
                     },
                     modifier =
@@ -717,7 +712,6 @@ fun ChatsScreen(
                 // Collapses to the plain + once the panel is used.
                 ExtendedFloatingActionButton(
                     onClick = {
-                        onFirstChatPanelAction()
                         onNewMessageClick()
                     },
                     modifier =

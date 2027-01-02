@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.test.ChatsScreenFixture
@@ -52,6 +53,24 @@ class ChatsScreenTest {
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
     val composeTestRule get() = composeRule
+
+    @Test
+    fun exploringOrOpeningTheScannerDoesNotRetireFirstChatGuidance() {
+        val fixture = ChatsScreenFixture(conversations = emptyList(), isLoading = false)
+        val actions = mutableListOf<String>()
+        composeTestRule.setContent {
+            fixture.Render(
+                showFirstChatPanel = true,
+                onFirstChatPanelAction = { actions.add("dismiss") },
+                onExploreNetwork = { actions.add("explore") },
+                onNavigateToQrScanner = { actions.add("scan") },
+            )
+        }
+        composeTestRule.onNodeWithText("Explore the network").performScrollTo().performClick()
+        fixture.churn(composeTestRule)
+        composeTestRule.onNodeWithText("Scan their QR code").performScrollTo().performClick()
+        composeTestRule.runOnIdle { assertEquals(listOf("explore", "scan"), actions) }
+    }
 
     // ========== EmptyChatsState Tests ==========
 

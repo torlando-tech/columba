@@ -34,6 +34,11 @@ import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.rns.api.model.InterfaceConfig
 import network.columba.app.rns.api.model.PropagationState
 import network.columba.app.service.InterfaceConfigManager
+import network.columba.app.service.PropagationNodeManager
+import network.columba.app.service.SyncAttempt
+import network.columba.app.service.SyncAttemptUpdate
+import network.columba.app.service.SyncProgress
+import network.columba.app.service.SyncResult
 import network.columba.app.ui.screens.onboarding.OnboardingConnectionStatus
 import network.columba.app.ui.screens.onboarding.OnboardingInterfaceType
 import network.columba.app.ui.screens.onboarding.OnboardingRetrievalStatus
@@ -60,6 +65,7 @@ class OnboardingViewModelTest {
     private lateinit var mockInterfaceRepository: InterfaceRepository
     private lateinit var mockInterfaceConfigManager: InterfaceConfigManager
     private lateinit var mockNotificationHelper: NotificationHelper
+    private val propagationNodes = mockk<PropagationNodeManager>()
     private val transportAdmin = mockk<RnsTransportAdmin>()
     private lateinit var mockRnsCore: network.columba.app.rns.api.RnsCore
     private lateinit var mockRnsLxmf: network.columba.app.rns.api.RnsLxmf
@@ -73,6 +79,7 @@ class OnboardingViewModelTest {
         Dispatchers.setMain(testDispatcher)
 
         mockSettingsRepository = mockk()
+        coEvery { mockSettingsRepository.getAutoRetrieveEnabled() } returns false
         mockIdentityRepository = mockk()
         mockInterfaceRepository = mockk()
         mockInterfaceConfigManager = mockk()
@@ -133,6 +140,7 @@ class OnboardingViewModelTest {
             mockRnsCore,
             mockRnsLxmf,
             savedStateHandle,
+            propagationNodes,
         )
 
     private fun createTestIdentity(
@@ -931,6 +939,7 @@ class OnboardingViewModelTest {
     @Test
     fun `offline after successful apply offers a second host and blocks duplicate completion`() =
         runTest {
+            savedStateHandle["onboarding_server_order"] = listOf("rns.kin.earth", "rmap.world")
             coEvery { transportAdmin.getInterfaceStats("rns.kin.earth") } returns mapOf("online" to false)
             val vm = createViewModel()
             advanceUntilIdle()
@@ -1047,20 +1056,25 @@ class OnboardingViewModelTest {
     // ========== TCP community server fallback (first-message plan §2) ==========
 
     @Test
-    fun `nextCommunityServer returns first server initially`() =
+    fun `community server preview survives recreation`() =
         runTest {
             val viewModel = createViewModel()
-            assertEquals("rns.kin.earth", viewModel.nextCommunityServer()?.host)
+            advanceUntilIdle()
+            val server = requireNotNull(viewModel.nextCommunityServer())
+            assertEquals("${server.host}:${server.port}", viewModel.state.value.tcpEndpoint)
+            assertEquals(server, createViewModel().nextCommunityServer())
         }
 
     @Test
     fun `nextCommunityServer advances to next distinct server after attempt`() =
         runTest {
             val viewModel = createViewModel()
-            viewModel.recordTcpServerAttempt("rns.kin.earth")
-            assertEquals("rmap.world", viewModel.nextCommunityServer()?.host)
-            viewModel.recordTcpServerAttempt("rmap.world")
-            assertEquals("193.193.182.147", viewModel.nextCommunityServer()?.host)
+            val hosts = mutableSetOf<String>()
+            repeat(3) {
+                val host = requireNotNull(viewModel.nextCommunityServer()).host
+                assertTrue(hosts.add(host))
+                viewModel.recordTcpServerAttempt(host)
+            }
         }
 
     @Test
@@ -1209,6 +1223,60 @@ class OnboardingViewModelTest {
 
             assertEquals(1, completions)
             assertFalse(vm.state.value.verificationPending)
+        }
+
+    @Test
+    fun `internet only offline exit disables every enabled local interface`() =
+        runTest {
+            val rows =
+                listOf(
+                    createInterfaceEntity(1, "AutoInterface", "Local"),
+                    createInterfaceEntity(2, "AndroidBLE", "Bluetooth"),
+                    createInterfaceEntity(3, "AutoInterface", "Other"),
+                    createInterfaceEntity(4, "TCPClient", "Home"),
+                )
+            every { mockInterfaceRepository.allInterfaceEntities } returns MutableStateFlow(rows)
+            val vm = createViewModel()
+            advanceUntilIdle()
+            vm.toggleInterface(OnboardingInterfaceType.AUTO)
+            vm.toggleInterface(OnboardingInterfaceType.TCP)
+            vm.finishOnboarding { }
+            advanceUntilIdle()
+            assertTrue(vm.state.value.hasCompletedOnboarding)
+            assertEquals(setOf(OnboardingInterfaceType.TCP), vm.state.value.selectedInterfaces)
+            for (id in 1L..3L) {
+                coVerify(exactly = 1) { mockInterfaceRepository.toggleInterfaceEnabled(id, false) }
+            }
+            coVerify(exactly = 0) { mockInterfaceRepository.toggleInterfaceEnabled(4, any()) }
+            coVerify(exactly = 1) { mockInterfaceConfigManager.applyForOnboarding() }
+        }
+
+    @Test
+    fun `automatic retrieval waits for fresh evidence without blocking Chats`() =
+        runTest {
+            val attempt = SyncAttempt(1, "test_hash", "relay", manual = false)
+            val previous = SyncAttemptUpdate(attempt, SyncProgress.Idle, SyncResult.Success(0))
+            val updates = MutableStateFlow<SyncAttemptUpdate?>(previous)
+            coEvery { mockSettingsRepository.getAutoRetrieveEnabled() } returns true
+            coEvery { mockIdentityRepository.getActiveIdentitySync() } returns createTestIdentity()
+            every { propagationNodes.syncAttemptUpdates } returns updates
+            coEvery { propagationNodes.syncWithPropagationNode() } just Runs
+            val vm = createViewModel()
+            runCurrent()
+            vm.completeOnboarding { }
+            runCurrent()
+            assertFalse(vm.state.value.isSaving)
+            assertTrue(vm.state.value.verification.configured)
+            coVerify(exactly = 1) { propagationNodes.syncWithPropagationNode() }
+            updates.value = previous.copy(attempt = attempt.copy(id = 2), result = SyncResult.NoRelay)
+            runCurrent()
+            assertEquals(OnboardingRetrievalStatus.CHECKING, vm.state.value.verification.retrieval)
+            updates.value = previous.copy(attempt = attempt.copy(id = 3, identity = "other"))
+            runCurrent()
+            assertEquals(OnboardingRetrievalStatus.CHECKING, vm.state.value.verification.retrieval)
+            updates.value = previous.copy(attempt = attempt.copy(id = 4))
+            runCurrent()
+            assertEquals(OnboardingRetrievalStatus.VERIFIED, vm.state.value.verification.retrieval)
         }
 
     @Test

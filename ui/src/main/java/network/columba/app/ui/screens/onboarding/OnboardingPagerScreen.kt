@@ -219,7 +219,12 @@ fun OnboardingPagerScreen(
                                 blePermissionsGranted = blePermissionsGranted,
                                 blePermissionsDenied = blePermissionsDenied,
                                 onBack = { goBack() },
-                                onContinue = { goNext() },
+                                onContinue = {
+                                    if (verification != null) {
+                                        onStartMessaging(OnboardingInterfaceType.RNODE in selectedInterfaces)
+                                    }
+                                    goNext()
+                                },
                                 tcpEndpoint = tcpEndpoint,
                                 interfacesReadOnly = interfacesReadOnly,
                                 isSaving = isSaving,

@@ -19,6 +19,7 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.unit.dp
 import network.columba.app.ui.screens.onboarding.OnboardingInterfaceType
 import network.columba.app.ui.screens.onboarding.OnboardingPagerScreen
+import network.columba.app.ui.screens.onboarding.OnboardingVerificationStatus
 
 /**
  * State the [OnboardingPagerScreen] harness renders with.
@@ -35,6 +36,7 @@ data class OnboardingScreenTestFixtures(
     val currentPage: Int = 0,
     val displayName: String = "",
     val selectedInterfaces: Set<OnboardingInterfaceType> = setOf(OnboardingInterfaceType.AUTO),
+    val verification: OnboardingVerificationStatus? = null,
     val isSaving: Boolean = false,
     val isLoading: Boolean = false,
     val blePermissionsGranted: Boolean = false,
@@ -108,6 +110,7 @@ data class OnboardingScreenTestFixtures(
             onInterfaceToggle = onInterfaceToggle,
             onRequestBlePermissions = onRequestBlePermissions,
             onStartMessaging = onStartMessaging,
+            verification = verification,
         )
     }
 }

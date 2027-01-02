@@ -34,6 +34,7 @@ import network.columba.app.rns.ipc.callback.IRnsBoolCallback;
 import network.columba.app.rns.ipc.callback.IRnsByteArrayCallback;
 import network.columba.app.rns.ipc.callback.IRnsIntCallback;
 import network.columba.app.rns.ipc.callback.IRnsLinkEventCallback;
+import network.columba.app.rns.ipc.callback.IRnsLongEventCallback;
 import network.columba.app.rns.ipc.callback.IRnsNetworkStatusCallback;
 import network.columba.app.rns.ipc.callback.IRnsPacketCallback;
 import network.columba.app.rns.ipc.callback.IRnsResultCallback;
@@ -82,6 +83,15 @@ oneway interface IRnsCore {
     void announceDestination(in Destination destination, in @nullable byte[] appData, in IRnsResultCallback cb);
 
     void triggerAutoAnnounce(String displayName, in IRnsResultCallback cb);
+
+    // Flow<Long>: live observations of successful network-change announce
+    // timestamps. Replay-0 on the service side; no initial snapshot.
+    void registerNetworkChangeAnnounceObserver(in IRnsLongEventCallback cb);
+    void unregisterNetworkChangeAnnounceObserver(in IRnsLongEventCallback cb);
+
+    // Service-process announce owner records a successful network-change
+    // announce timestamp. Oneway fire-and-forget.
+    void recordNetworkChangeAnnounce(long timestampMs);
 
     // ==================== Packet operations ====================
 

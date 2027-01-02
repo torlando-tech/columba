@@ -124,6 +124,13 @@ internal class BoundRnsCore(
     override suspend fun triggerAutoAnnounce(displayName: String): Result<Unit> =
         awaitBound().core.triggerAutoAnnounce(displayName)
 
+    override val networkChangeAnnounceEvents: Flow<Long> =
+        backendFlow.backendEventFlow { it.core.networkChangeAnnounceEvents }
+
+    override fun recordNetworkChangeAnnounce(timestampMs: Long) {
+        backendFlow.value?.core?.recordNetworkChangeAnnounce(timestampMs)
+    }
+
     override suspend fun sendPacket(
         destination: Destination,
         data: ByteArray,

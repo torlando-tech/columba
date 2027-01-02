@@ -23,6 +23,7 @@ import network.columba.app.rns.ipc.callback.IRnsBoolCallback
 import network.columba.app.rns.ipc.callback.IRnsByteArrayCallback
 import network.columba.app.rns.ipc.callback.IRnsIntCallback
 import network.columba.app.rns.ipc.callback.IRnsLinkEventCallback
+import network.columba.app.rns.ipc.callback.IRnsLongEventCallback
 import network.columba.app.rns.ipc.callback.IRnsNetworkStatusCallback
 import network.columba.app.rns.ipc.callback.IRnsPacketCallback
 import network.columba.app.rns.ipc.callback.IRnsResultCallback
@@ -59,6 +60,12 @@ internal class ServerRnsCore(
         upstream = { impl.observeAnnounces() },
         callbackBinder = { it.asBinder() },
         emit = { cb, value -> cb.onAnnounce(value) },
+    )
+    private val networkChangeAnnounceHub = ObserverHub<Long, IRnsLongEventCallback>(
+        scope = scope,
+        upstream = { impl.networkChangeAnnounceEvents },
+        callbackBinder = { it.asBinder() },
+        emit = { cb, timestamp -> cb.onTimestamp(timestamp) },
     )
 
     override fun initialize(config: ReticulumConfig, cb: IRnsResultCallback) =
@@ -130,6 +137,15 @@ internal class ServerRnsCore(
 
     override fun triggerAutoAnnounce(displayName: String, cb: IRnsResultCallback) =
         dispatch(cb, scope) { impl.triggerAutoAnnounce(displayName).bundleOrThrow() }
+
+    override fun registerNetworkChangeAnnounceObserver(cb: IRnsLongEventCallback) =
+        networkChangeAnnounceHub.registerObserver(cb)
+
+    override fun unregisterNetworkChangeAnnounceObserver(cb: IRnsLongEventCallback) =
+        networkChangeAnnounceHub.unregisterObserver(cb)
+
+    override fun recordNetworkChangeAnnounce(timestampMs: Long) =
+        impl.recordNetworkChangeAnnounce(timestampMs)
 
     override fun sendPacket(
         destination: Destination,

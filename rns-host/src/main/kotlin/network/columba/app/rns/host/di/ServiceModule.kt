@@ -38,17 +38,24 @@ object ServiceModule {
      *
      * @param context Service context
      * @param scope Coroutine scope for async operations
-     * @param onNetworkChanged Callback when network connectivity changes (for LXMF announce)
+     * @param onNetworkChanged Callback after a default-network switch's capabilities are
+     *   classified (network token + whether the transport class changed and the
+     *   main-process observer must reload interfaces before the LXMF announce)
      * @param onTransportChanged Callback when the active transport class transitions (for
      *   per-interface network restriction enforcement). Fires only when the transport
      *   bucket actually changes, not on every capabilities update.
+     * @param onNetworkLost Callback when the current default network disappears and is
+     *   not superseded by a promoted replacement; invalidates outstanding network-change
+     *   announce waits.
      * @return Container with all initialized managers
      */
     fun createManagers(
         context: Context,
         scope: CoroutineScope,
-        onNetworkChanged: () -> Unit = {},
+        onNetworkChanged: (networkToken: String, requiresInterfaceReload: Boolean) -> Unit =
+            { _, _ -> },
         onTransportChanged: (CurrentTransport) -> Unit = {},
+        onNetworkLost: (networkToken: String) -> Unit = {},
     ): ServiceManagers {
         val state = ServiceState()
         val lockManager = LockManager(context)
@@ -62,6 +69,7 @@ object ServiceModule {
                 lockManager = lockManager,
                 onNetworkChanged = onNetworkChanged,
                 onTransportChanged = onTransportChanged,
+                onNetworkLost = onNetworkLost,
             )
 
         return ServiceManagers(
@@ -76,14 +84,12 @@ object ServiceModule {
     }
 
     /**
-     * Create the local binder returned from ReticulumService.onBind().
+     * Create the local shutdown binder for ReticulumService's ACTION_STOP path.
      */
     fun createBinder(
-        managers: ServiceManagers,
         onShutdown: () -> Unit,
     ): ReticulumServiceBinder =
         ReticulumServiceBinder(
-            state = managers.state,
             onShutdown = onShutdown,
         )
 }

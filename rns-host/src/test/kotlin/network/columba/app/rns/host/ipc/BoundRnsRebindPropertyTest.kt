@@ -5,6 +5,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -373,6 +374,7 @@ class BoundRnsRebindPropertyTest {
 
         override suspend fun shutdown(): Result<Unit> = Result.success(Unit)
         override val networkStatus: StateFlow<NetworkStatus> = networkStatusEmitter.asStateFlow()
+        override val networkChangeAnnounceEvents: Flow<Long> = emptyFlow()
         override suspend fun createIdentity(): Result<Identity> = error("not used")
         override suspend fun loadIdentity(path: String): Result<Identity> = error("not used")
         override suspend fun saveIdentity(identity: Identity, path: String) = Result.success(Unit)
@@ -390,6 +392,7 @@ class BoundRnsRebindPropertyTest {
         ): Result<Destination> = error("not used")
         override suspend fun announceDestination(destination: Destination, appData: ByteArray?) = Result.success(Unit)
         override suspend fun triggerAutoAnnounce(displayName: String) = Result.success(Unit)
+        override fun recordNetworkChangeAnnounce(timestampMs: Long) = Unit
         override suspend fun sendPacket(
             destination: Destination,
             data: ByteArray,

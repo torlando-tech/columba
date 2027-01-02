@@ -6,8 +6,11 @@ import network.columba.app.rns.api.util.hexToBytes
 import network.columba.app.rns.api.util.toHex
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -81,6 +84,9 @@ class PythonRnsCore(
 
     private val _networkStatus = MutableStateFlow<NetworkStatus>(NetworkStatus.SHUTDOWN)
     override val networkStatus: StateFlow<NetworkStatus> = _networkStatus.asStateFlow()
+
+    private val _networkChangeAnnounceEvents = MutableSharedFlow<Long>(extraBufferCapacity = 1)
+    override val networkChangeAnnounceEvents: SharedFlow<Long> = _networkChangeAnnounceEvents.asSharedFlow()
 
     /** Monotonic handle ids for live `RNS.Link` objects (mirrors `:rns-ipc` HandleRegistry). */
     private val linkHandleSeq = AtomicLong(1)
@@ -452,6 +458,10 @@ class PythonRnsCore(
             runtime.onLxmfReannounce?.invoke()
             Unit
         }
+
+    override fun recordNetworkChangeAnnounce(timestampMs: Long) {
+        _networkChangeAnnounceEvents.tryEmit(timestampMs)
+    }
 
     // ==================== Packet operations ====================
 

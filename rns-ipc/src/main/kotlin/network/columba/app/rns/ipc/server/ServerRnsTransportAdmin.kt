@@ -1,7 +1,10 @@
 package network.columba.app.rns.ipc.server
 
 import android.os.Bundle
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.rns.api.model.BatteryProfile
 import network.columba.app.rns.api.model.InterfaceConfig
@@ -20,7 +23,22 @@ import network.columba.app.rns.ipc.toBundle
 internal class ServerRnsTransportAdmin(
     private val impl: RnsTransportAdmin,
     private val scope: CoroutineScope,
+    private val onReloadStarted: (String, Long) -> Unit = { _, _ -> },
+    private val onReloadFinished: (String, Long) -> Unit = { _, _ -> },
+    private val onReloadSkipped: (String, Long, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
+    private val onReloadPending: (Long) -> Unit = {},
 ) : IRnsTransportAdmin.Stub() {
+    // Network-transition reloads share one backend stack: serialize their
+    // execution so the newest observer attempt applies interfaces last, and
+    // drop or cancel older attempts once a newer attempt id is known.
+    // Canceled or failed skips advance the latest attempt id and record the
+    // terminal attempt id so a late reload request for that same attempt is
+    // dropped instead of starting a stale reload after cancellation. An
+    // ordinary same-bucket skip must not supersede pending reload work: it can
+    // report one before an earlier transport reload reaches the service.
+    private val networkReloadMutex = Mutex()
+    private val latestNetworkReloadAttemptId = AtomicLong(Long.MIN_VALUE)
+    private val latestTerminalReloadAttemptId = AtomicLong(Long.MIN_VALUE)
     private val interfaceStatusChangedHub = ObserverHub<Unit, IRnsUnitEventCallback>(
         scope = scope,
         upstream = { impl.interfaceStatusChanged },
@@ -46,7 +64,65 @@ internal class ServerRnsTransportAdmin(
     }
 
     override fun reloadInterfaces(configs: MutableList<InterfaceConfig>, cb: IRnsResultCallback) =
-        dispatch(cb, scope) { impl.reloadInterfaces(configs); Bundle.EMPTY }
+        dispatch(cb, scope) {
+            impl.reloadInterfaces(configs)
+            Bundle.EMPTY
+        }
+
+    override fun reloadInterfacesForNetwork(
+        configs: MutableList<InterfaceConfig>,
+        networkToken: String,
+        reloadAttemptId: Long,
+        cb: IRnsResultCallback,
+    ) {
+        latestNetworkReloadAttemptId.updateAndGet { maxOf(it, reloadAttemptId) }
+        dispatch(cb, scope) {
+            val superseded =
+                reloadAttemptId < latestNetworkReloadAttemptId.get() ||
+                    reloadAttemptId <= latestTerminalReloadAttemptId.get()
+            if (superseded) {
+                onReloadSkipped(networkToken, reloadAttemptId, true, false)
+                Bundle.EMPTY
+            } else {
+                networkReloadMutex.withLock {
+                    if (reloadAttemptId < latestNetworkReloadAttemptId.get() ||
+                        reloadAttemptId <= latestTerminalReloadAttemptId.get()
+                    ) {
+                        onReloadSkipped(networkToken, reloadAttemptId, true, false)
+                        Bundle.EMPTY
+                    } else {
+                        onReloadStarted(networkToken, reloadAttemptId)
+                        try {
+                            impl.reloadInterfaces(configs)
+                            Bundle.EMPTY
+                        } finally {
+                            if (reloadAttemptId < latestNetworkReloadAttemptId.get()) {
+                                onReloadSkipped(networkToken, reloadAttemptId, true, false)
+                            }
+                            onReloadFinished(networkToken, reloadAttemptId)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun notifyInterfaceReloadPending(reloadAttemptId: Long) {
+        onReloadPending(reloadAttemptId)
+    }
+
+    override fun notifyInterfaceReloadSkipped(
+        networkToken: String,
+        reloadAttemptId: Long,
+        canceled: Boolean,
+        error: Boolean,
+    ) {
+        if (canceled || error) {
+            latestNetworkReloadAttemptId.updateAndGet { maxOf(it, reloadAttemptId) }
+            latestTerminalReloadAttemptId.updateAndGet { maxOf(it, reloadAttemptId) }
+        }
+        onReloadSkipped(networkToken, reloadAttemptId, canceled, error)
+    }
 
     override fun setDiscoveryEnabled(enabled: Boolean, cb: IRnsResultCallback) =
         dispatch(cb, scope) { impl.setDiscoveryEnabled(enabled); Bundle.EMPTY }

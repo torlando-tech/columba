@@ -70,16 +70,21 @@ class AutoAnnounceManager
                 } else {
                     Log.d(TAG, "Starting AutoAnnounceManager")
 
-                    // Observe network change announces from the service process (cross-process via DataStore)
-                    // When the service triggers an announce due to network topology change, it saves a timestamp
-                    // which we observe here to reset our periodic timer
+                    // Observe successful network-change announces recorded by the
+                    // :reticulum service. The backend flow is live (replay-0), so
+                    // stale pre-start timestamps cannot reset a timer that just began.
                     networkChangeObserverJob =
                         scope.launch {
-                            settingsRepository.networkChangeAnnounceTimeFlow.collect { timestamp ->
-                                if (timestamp != null) {
-                                    Log.d(TAG, "Network change announce detected from service, resetting timer")
-                                    resetTimer()
+                            rnsCore.networkChangeAnnounceEvents.collect { timestamp ->
+                                Log.d(TAG, "Network change announce completed in service, resetting timer")
+                                try {
+                                    settingsRepository.saveLastAutoAnnounceTime(timestamp)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    Log.w(TAG, "Failed to persist network-change announce timestamp", e)
                                 }
+                                resetTimer()
                             }
                         }
 

@@ -94,6 +94,10 @@ internal class RestoringRnsCore : RnsCore {
 
     override suspend fun triggerAutoAnnounce(displayName: String): Result<Unit> = Result.success(Unit)
 
+    override val networkChangeAnnounceEvents: Flow<Long> = emptyFlow()
+
+    override fun recordNetworkChangeAnnounce(timestampMs: Long) = Unit
+
     override suspend fun sendPacket(
         destination: Destination,
         data: ByteArray,

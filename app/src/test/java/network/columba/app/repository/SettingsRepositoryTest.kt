@@ -452,38 +452,6 @@ class SettingsRepositoryTest {
             }
         }
 
-    @Test
-    fun networkChangeAnnounceTimeFlow_defaultsToNull() =
-        runTest {
-            val value = repository.networkChangeAnnounceTimeFlow.first()
-            assertNull(value)
-        }
-
-    @Test
-    fun networkChangeAnnounceTimeFlow_emitsOnlyOnChange() =
-        runTest {
-            repository.networkChangeAnnounceTimeFlow.test(timeout = 5.seconds) {
-                // Initial value should be null
-                assertNull(awaitItem())
-
-                // Save a timestamp - should emit
-                val timestamp = System.currentTimeMillis()
-                repository.saveNetworkChangeAnnounceTime(timestamp)
-                assertEquals(timestamp, awaitItem())
-
-                // Save same value - should NOT emit
-                repository.saveNetworkChangeAnnounceTime(timestamp)
-                expectNoEvents()
-
-                // Save new value - should emit
-                val newTimestamp = timestamp + 1000
-                repository.saveNetworkChangeAnnounceTime(newTimestamp)
-                assertEquals(newTimestamp, awaitItem())
-
-                cancelAndIgnoreRemainingEvents()
-            }
-        }
-
     // ========== Service Status Flow Tests ==========
 
     @Test

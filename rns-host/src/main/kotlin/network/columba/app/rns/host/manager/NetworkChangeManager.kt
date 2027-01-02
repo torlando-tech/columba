@@ -21,15 +21,19 @@ import android.util.Log
  *
  * Per-interface network restrictions (Wi-Fi only / cellular only) are enforced by
  * a separate observer in the main process (see `InterfaceTransportObserver`); this
- * manager runs in the `:reticulum` service process and stays focused on lock/announce
- * concerns. Both observers monitor the same `ConnectivityManager` independently —
- * each `NetworkCallback` fires per-process, so duplication is unavoidable.
+ * manager runs in the `:reticulum` service process. Both observers monitor the same
+ * `ConnectivityManager` independently, so each process sees its own callback
+ * delivery order. Announce decisions wait for the default network capabilities
+ * callback so the service knows whether the transport class changed and passes
+ * the network token needed to correlate with the observer's reload.
  */
 class NetworkChangeManager(
     private val context: Context,
     private val lockManager: LockManager,
-    private val onNetworkChanged: () -> Unit = {},
+    private val onNetworkChanged: (networkToken: String, requiresInterfaceReload: Boolean) -> Unit =
+        { _, _ -> },
     private val onTransportChanged: (CurrentTransport) -> Unit = {},
+    private val onNetworkLost: (networkToken: String) -> Unit = {},
 ) {
     companion object {
         private const val TAG = "NetworkChangeManager"
@@ -42,6 +46,7 @@ class NetworkChangeManager(
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var isMonitoring = false
     private var currentDefaultNetwork: Network? = null
+    private var pendingNetworkChangeToken: String? = null
 
     // Last-emitted transport, used to suppress duplicate `onTransportChanged` callbacks
     // when capabilities update without actually changing the transport class. Initialised
@@ -64,14 +69,14 @@ class NetworkChangeManager(
                     currentDefaultNetwork = network
                     Log.d(TAG, "Default network available: $network (previous: $previous)")
 
-                    // Trigger on first connection OR default-network switch.
-                    // First-connection case (previous == null) handles the scenario where
-                    // the app starts without WiFi and later connects — AutoInterface needs to
-                    // scan for the new network interface. The caller guards against premature
-                    // invocation before Reticulum is initialized.
+                    // Trigger on first connection OR default-network switch. The
+                    // caller guards against premature invocation before Reticulum
+                    // is initialized; announce waits for the capabilities callback
+                    // that follows onAvailable so transport classification is live.
                     if (previous == null || previous != network) {
-                        Log.i(TAG, "Network changed - reacquiring locks and triggering announce")
-                        handleNetworkChange()
+                        Log.i(TAG, "Network changed - reacquiring locks")
+                        pendingNetworkChangeToken = networkToken(network)
+                        reacquireLocksOnNetworkChange()
                     }
                 }
 
@@ -81,6 +86,8 @@ class NetworkChangeManager(
                     // callback already promoted a replacement default, ignore this stale loss.
                     if (currentDefaultNetwork == network) {
                         currentDefaultNetwork = null
+                        pendingNetworkChangeToken = null
+                        notifyNetworkLost(networkToken(network))
                         emitTransportIfChanged(CurrentTransport.NONE)
                     }
                 }
@@ -96,7 +103,13 @@ class NetworkChangeManager(
 
                     // Only the current default route can drive transport classification.
                     if (network == currentDefaultNetwork) {
-                        emitTransportIfChanged(currentTransportOf(networkCapabilities))
+                        val transportChanged =
+                            emitTransportIfChanged(currentTransportOf(networkCapabilities))
+                        val pendingToken = pendingNetworkChangeToken
+                        if (pendingToken != null) {
+                            pendingNetworkChangeToken = null
+                            notifyNetworkChanged(pendingToken, transportChanged)
+                        }
                     }
                 }
             }
@@ -126,6 +139,7 @@ class NetworkChangeManager(
         networkCallback = null
         isMonitoring = false
         currentDefaultNetwork = null
+        pendingNetworkChangeToken = null
         lastTransport = null
     }
 
@@ -135,32 +149,49 @@ class NetworkChangeManager(
     fun isMonitoring(): Boolean = isMonitoring
 
     /**
-     * Handle network change by reacquiring locks and notifying listeners.
+     * Reacquire all locks to ensure they're valid on the new network.
      */
-    private fun handleNetworkChange() {
-        // Reacquire all locks to ensure they're valid on the new network
+    private fun reacquireLocksOnNetworkChange() {
         try {
             lockManager.acquireAll()
             Log.d(TAG, "Locks reacquired after network change")
         } catch (e: Exception) {
             Log.e(TAG, "Failed to reacquire locks after network change", e)
         }
+    }
 
-        // Trigger callback for additional handling (e.g., LXMF announce)
+    /**
+     * Notify the announce handler once the new default network's capabilities
+     * classify its transport, so the handler knows whether the main-process
+     * observer will reload interfaces filtered for the new transport class.
+     */
+    private fun notifyNetworkChanged(
+        networkToken: String,
+        transportChanged: Boolean,
+    ) {
         try {
-            onNetworkChanged()
+            onNetworkChanged(networkToken, transportChanged)
         } catch (e: Exception) {
             Log.e(TAG, "Error in network change callback", e)
         }
     }
 
-    private fun emitTransportIfChanged(transport: CurrentTransport) {
-        if (transport == lastTransport) return
+    private fun notifyNetworkLost(networkToken: String) {
+        try {
+            onNetworkLost(networkToken)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error in network lost callback", e)
+        }
+    }
+
+    private fun emitTransportIfChanged(transport: CurrentTransport): Boolean {
+        if (transport == lastTransport) return false
         lastTransport = transport
         try {
             onTransportChanged(transport)
         } catch (e: Exception) {
             Log.e(TAG, "Error in transport change callback", e)
         }
+        return true
     }
 }

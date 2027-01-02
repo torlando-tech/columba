@@ -32,6 +32,7 @@ import network.columba.app.rns.ipc.BundleKeys
 import network.columba.app.rns.ipc.IRnsCore
 import network.columba.app.rns.ipc.callback.IRnsAnnounceCallback
 import network.columba.app.rns.ipc.callback.IRnsLinkEventCallback
+import network.columba.app.rns.ipc.callback.IRnsLongEventCallback
 import network.columba.app.rns.ipc.callback.IRnsNetworkStatusCallback
 import network.columba.app.rns.ipc.callback.IRnsPacketCallback
 import network.columba.app.rns.ipc.toAnnounceRestoreEntries
@@ -166,6 +167,18 @@ internal class ClientRnsCore(
     override suspend fun triggerAutoAnnounce(displayName: String): Result<Unit> = runCatching {
         awaitResult { cb -> remote.triggerAutoAnnounce(displayName, cb) }
         Unit
+    }
+
+    override val networkChangeAnnounceEvents: Flow<Long> = callbackFlow {
+        val cb = object : IRnsLongEventCallback.Stub() {
+            override fun onTimestamp(timestampMs: Long) { trySend(timestampMs) }
+        }
+        if (!registerObserverOrClose { remote.registerNetworkChangeAnnounceObserver(cb) }) return@callbackFlow
+        awaitClose { runCatching { remote.unregisterNetworkChangeAnnounceObserver(cb) } }
+    }
+
+    override fun recordNetworkChangeAnnounce(timestampMs: Long) {
+        remote.recordNetworkChangeAnnounce(timestampMs)
     }
 
     override suspend fun sendPacket(

@@ -40,6 +40,52 @@ interface RnsTransportAdmin {
     /** Reload network interfaces from the given config without restarting Reticulum. */
     suspend fun reloadInterfaces(configs: List<InterfaceConfig>)
 
+    /**
+     * Reload interfaces on a default-network transition, tagging the reload with
+     * the Android default-network token and the observer's monotonically
+     * increasing [reloadAttemptId] so the service's announce handler can wait for
+     * a current reload attempt for that token. A canceled skip identifies the
+     * specific old attempt it invalidates, so a late cancellation cannot cancel
+     * a replacement attempt.
+     *
+     * Backends that do not need token correlation inherit the plain reload;
+     * the IPC proxy overrides this to reach the service's AIDL transport admin,
+     * and the service server records the token and attempt lifecycle for the
+     * announce handler.
+     */
+    suspend fun reloadInterfacesForNetwork(
+        configs: List<InterfaceConfig>,
+        networkToken: String,
+        reloadAttemptId: Long,
+    ) = reloadInterfaces(configs)
+
+    /**
+     * Mark reload work the main-process observer has started but whose config
+     * read or reload request has not reached the service yet. The service must
+     * hold announces until this attempt either starts and finishes or reports a
+     * skip, so an ordinary same-bucket skip cannot release before pending
+     * observer reload work lands. Backends without an observer coordination
+     * layer no-op.
+     */
+    suspend fun notifyInterfaceReloadPending(reloadAttemptId: Long) {}
+
+    /**
+     * Release the announce handler's wait when the main-process observer could
+     * not issue a reload for [networkToken] (for example, its config read failed
+     * or the transport filter did not change), or invalidate only the reload
+     * attempt identified by [reloadAttemptId] when [canceled] is true. A
+     * canceled skip never releases the wait or cancels a replacement attempt.
+     * An [error] skip marks a failed transition so queued older reloads are
+     * rejected; an ordinary same-bucket skip never supersedes pending reload
+     * work. Backends without an observer coordination layer no-op.
+     */
+    suspend fun notifyInterfaceReloadSkipped(
+        networkToken: String,
+        reloadAttemptId: Long,
+        canceled: Boolean = false,
+        error: Boolean = false,
+    ) {}
+
     /** Enable or disable interface discovery without restarting. */
     suspend fun setDiscoveryEnabled(enabled: Boolean)
 

@@ -6,6 +6,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,8 @@ import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.rns.host.manager.CurrentTransport
 import network.columba.app.rns.host.manager.currentTransportOf
 import network.columba.app.rns.host.manager.filterByTransport
+import network.columba.app.rns.host.manager.lossNetworkToken
+import network.columba.app.rns.host.manager.networkToken
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -64,6 +67,21 @@ class InterfaceTransportObserver
         @Volatile
         private var reloadJob: Job? = null
 
+    @Volatile
+    private var activeReloadToken: String? = null
+
+    @Volatile
+    private var activeReloadAttemptId: Long? = null
+
+    @Volatile
+    private var lastReportedSkipToken: String? = null
+
+    private val notificationLock = Any()
+    private var pendingSameBucketSkipToken: String? = null
+    private var deferredSkipJob: Job? = null
+
+    private val attemptCounter = AtomicLong(System.nanoTime())
+
         private val _currentTransport = MutableStateFlow(currentTransportOf(connectivityManager))
 
         /**
@@ -97,14 +115,22 @@ class InterfaceTransportObserver
                         networkCapabilities: NetworkCapabilities,
                     ) {
                         if (network == currentDefaultNetwork) {
-                            applyTransport(currentTransportOf(networkCapabilities), scope)
+                            applyTransport(
+                                currentTransportOf(networkCapabilities),
+                                scope,
+                                networkToken(network),
+                            )
                         }
                     }
 
                     override fun onLost(network: Network) {
                         if (network == currentDefaultNetwork) {
                             currentDefaultNetwork = null
-                            applyTransport(CurrentTransport.NONE, scope)
+                            applyTransport(
+                                CurrentTransport.NONE,
+                                scope,
+                                lossNetworkToken(network),
+                            )
                         }
                     }
                 }
@@ -138,6 +164,14 @@ class InterfaceTransportObserver
             lastTransport = null
             reloadJob?.cancel()
             reloadJob = null
+            activeReloadToken = null
+            activeReloadAttemptId = null
+            lastReportedSkipToken = null
+            synchronized(notificationLock) {
+                pendingSameBucketSkipToken = null
+                deferredSkipJob?.cancel()
+                deferredSkipJob = null
+            }
             // Deliberately do NOT reset `_currentTransport` to NONE here — `stop()` runs
             // at app teardown, and a NONE blip on the StateFlow would lie to any UI still
             // alive (e.g. a Compose recomposition flushing during shutdown).
@@ -154,29 +188,137 @@ class InterfaceTransportObserver
         private fun applyTransport(
             transport: CurrentTransport,
             scope: CoroutineScope,
+            networkToken: String,
         ) {
-            if (transport == lastTransport) return
+            if (transport == lastTransport) {
+                // The service may still be waiting for this token if its own
+                // callback order differed (for example, after a service-process
+                // restart) or this is a same-bucket switch that needs no reload.
+                // Do not skip while a reload is pending or active: that would
+                // release the service wait before the reload lands, and an
+                // ordinary skip for a newer token must follow the pending reload
+                // so the service sees pending work first.
+                val activeReload = reloadJob
+                synchronized(notificationLock) {
+                    if (activeReload?.isActive == true && activeReloadToken == networkToken) {
+                        pendingSameBucketSkipToken = null
+                        deferredSkipJob?.cancel()
+                        deferredSkipJob = null
+                    } else if (activeReload?.isActive == true) {
+                        pendingSameBucketSkipToken = networkToken
+                        if (deferredSkipJob?.isActive != true) {
+                            deferredSkipJob =
+                                scope.launch(Dispatchers.IO) {
+                                    activeReload.join()
+                                    synchronized(notificationLock) {
+                                        val tokenToSkip =
+                                            pendingSameBucketSkipToken?.takeIf {
+                                                reloadJob === activeReload &&
+                                                    lastTransport == transport
+                                            }
+                                        pendingSameBucketSkipToken = null
+                                        deferredSkipJob = null
+                                        if (tokenToSkip != null) {
+                                            reportSkippedOnce(scope, tokenToSkip)
+                                        }
+                                    }
+                                }
+                        }
+                    } else {
+                        pendingSameBucketSkipToken = null
+                        deferredSkipJob?.cancel()
+                        deferredSkipJob = null
+                        reportSkippedOnce(scope, networkToken)
+                    }
+                }
+                return
+            }
             val previous = lastTransport
             lastTransport = transport
             _currentTransport.value = transport
+            synchronized(notificationLock) {
+                pendingSameBucketSkipToken = null
+                deferredSkipJob?.cancel()
+                deferredSkipJob = null
+            }
             Log.i(TAG, "Transport changed: $previous → $transport — re-filtering interfaces")
-            // Cancel any in-flight reload — the latest transport wins.
+            // Cancel any in-flight reload — the latest transport wins. Report the
+            // canceled token with its own old attempt id so the service invalidates
+            // only that attempt, even if the cancellation reaches AIDL late or the
+            // canceled job never reached the AIDL reload call.
+            val previousToken = activeReloadToken
+            val previousAttemptId = activeReloadAttemptId
             reloadJob?.cancel()
+            if (previousToken != null && previousAttemptId != null) {
+                launchSkipNotification(scope, previousToken, previousAttemptId, canceled = true)
+            }
+            val attemptId = nextAttemptId()
+            activeReloadToken = networkToken
+            activeReloadAttemptId = attemptId
+            lastReportedSkipToken = null
             reloadJob =
                 scope.launch(Dispatchers.IO) {
                     try {
+                        transportAdmin.notifyInterfaceReloadPending(attemptId)
                         val configs = interfaceRepository.enabledInterfaces.first()
                         val filtered = filterByTransport(configs, transport)
                         Log.d(
                             TAG,
                             "Reload-on-transport: ${configs.size} enabled → ${filtered.size} active for $transport",
                         )
-                        transportAdmin.reloadInterfaces(filtered)
+                        transportAdmin.reloadInterfacesForNetwork(filtered, networkToken, attemptId)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         Log.e(TAG, "Failed to reload interfaces on transport change", e)
+                        // Release the service announce wait for this network token:
+                        // no observer reload will land, so the announce must still
+                        // proceed instead of hanging forever.
+                        notifySkipped(networkToken, attemptId, canceled = false, error = true)
                     }
                 }
+        }
+
+        private fun nextAttemptId(): Long = attemptCounter.incrementAndGet()
+
+        private fun reportSkippedOnce(
+            scope: CoroutineScope,
+            networkToken: String,
+        ) {
+            if (lastReportedSkipToken == networkToken) return
+            lastReportedSkipToken = networkToken
+            launchSkipNotification(scope, networkToken, nextAttemptId(), canceled = false)
+        }
+
+        private fun launchSkipNotification(
+            scope: CoroutineScope,
+            networkToken: String,
+            attemptId: Long,
+            canceled: Boolean,
+            error: Boolean = false,
+        ) {
+            scope.launch(Dispatchers.IO) {
+                notifySkipped(networkToken, attemptId, canceled, error)
+            }
+        }
+
+        private suspend fun notifySkipped(
+            networkToken: String,
+            attemptId: Long,
+            canceled: Boolean,
+            error: Boolean = false,
+        ) {
+            try {
+                transportAdmin.notifyInterfaceReloadSkipped(
+                    networkToken,
+                    attemptId,
+                    canceled,
+                    error,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to report skipped interface reload", e)
+            }
         }
     }

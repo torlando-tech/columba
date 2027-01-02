@@ -65,6 +65,19 @@ class MigrationExporter
                 ignoreUnknownKeys = true
             }
 
+        // Cache generation alone is not a backup. Match the SAF copy to the exact export.
+        @Volatile
+        private var pendingBackup: Pair<Uri, List<String>>? = null
+
+        internal suspend fun recordSavedBackup(source: Uri) {
+            val hashes = pendingBackup?.takeIf { it.first == source }?.second ?: return
+            try {
+                hashes.forEach { settingsRepository.markBackupHandled(it) }
+            } catch (error: java.io.IOException) {
+                Log.w(TAG, "Could not persist backup reminder state", error)
+            }
+        }
+
         /**
          * Export all app data to a migration bundle file.
          *
@@ -156,6 +169,7 @@ class MigrationExporter
                             "${context.packageName}.fileprovider",
                             exportFile,
                         )
+                    pendingBackup = uri to identityExports.backedUpHashes()
                     Result.success(uri)
                 } catch (e: Exception) {
                     Log.e(TAG, "Export failed", e)
@@ -645,3 +659,6 @@ class MigrationExporter
             }
         }
     }
+
+internal fun List<IdentityExport>.backedUpHashes(): List<String> =
+    filter { it.keyData.isNotEmpty() || !it.encryptedKeyData.isNullOrEmpty() }.map { it.identityHash }

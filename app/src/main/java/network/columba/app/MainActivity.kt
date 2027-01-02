@@ -87,9 +87,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import network.columba.app.data.database.entity.InterfaceEntity
 import network.columba.app.di.RnsTelephonyEntryPoint
-import network.columba.app.navigation.activeCallRoute
 import network.columba.app.navigation.callDetailsDestination
-import network.columba.app.navigation.callDetailsRoute
 import network.columba.app.navigation.AppDestination
 import network.columba.app.navigation.ConversationNavigation
 import network.columba.app.navigation.ChatsBinding
@@ -152,7 +150,6 @@ import network.columba.app.ui.screens.offlinemaps.OfflineMapDownloadScreen
 import network.columba.app.ui.screens.offlinemaps.OfflineMapsScreen
 import network.columba.app.ui.screens.tcpclient.TcpClientWizardScreen
 import network.columba.app.ui.theme.ColumbaTheme
-import network.columba.app.ui.theme.ThemeMode
 import network.columba.app.ui.theme.enableTransparentEdgeToEdge
 import network.columba.app.ui.util.LifecycleGuard
 import network.columba.app.util.CrashReportManager
@@ -173,12 +170,9 @@ import network.columba.app.viewmodel.NomadNetAutoIdentifyViewModel
 import network.columba.app.viewmodel.NomadNetBrowserViewModel
 import network.columba.app.viewmodel.NomadNetSitesViewModel
 import network.columba.app.viewmodel.TcpClientWizardViewModel
-import network.columba.app.viewmodel.MessagingViewModel
-import network.columba.app.viewmodel.ChatsViewModel
 import network.columba.app.viewmodel.ContactsViewModel
 import network.columba.app.util.CrashReport
 import network.columba.app.util.DeviceInfoUtil
-import network.columba.app.util.SystemInfo
 import network.columba.app.viewmodel.DebugViewModel
 import network.columba.app.viewmodel.IdentityUiState
 import network.columba.app.viewmodel.IdentityViewModel
@@ -187,7 +181,6 @@ import network.columba.app.viewmodel.MapViewModel
 import network.columba.app.service.LocalHotspotManager
 import network.columba.app.util.CameraPermissionManager
 import network.columba.app.viewmodel.AnnounceFilterUiState
-import network.columba.app.viewmodel.AnnounceRowEdit
 import network.columba.app.viewmodel.ApkSharingViewModel
 import network.columba.app.viewmodel.IdentityManagerViewModel
 import network.columba.app.viewmodel.ManagedIdentity
@@ -904,9 +897,6 @@ fun ColumbaNavigation(
     // Collect settings state (includes theme preference)
     settingsViewModel.presentation.Bind()
     val settingsState by settingsViewModel.state.collectAsStateWithLifecycle()
-
-    // One-time anonymous crash-reporting opt-in prompt for existing users (sentry flavor).
-    val showCrashReportingOptIn by settingsViewModel.shouldShowCrashReportingPrompt.collectAsStateWithLifecycle()
 
     // Access MapViewModel at navigation level so "Locate on Map" can set pending focus
     val mapViewModel: MapViewModel = hiltViewModel()
@@ -1953,7 +1943,7 @@ fun ColumbaNavigation(
                                     crashReportingAvailable = BuildConfig.CRASH_REPORTING_AVAILABLE,
                                     onSetBlockUnknownSenders = settingsViewModel::setBlockUnknownSenders,
                                     onSetAllowCallsFromContactsOnly = settingsViewModel::setAllowCallsFromContactsOnly,
-                                    onSetNotificationPrivacyLevel = settingsViewModel::setNotificationPrivacyLevel,
+                                    onSetNotificationPrivacyLevel = settingsViewModel::saveNotificationPrivacyLevel,
                                     onSetAppLockEnabled = settingsViewModel::setAppLockEnabled,
                                     onSetAppLockRelockInterval = settingsViewModel::setAppLockRelockInterval,
                                     onSetNotificationsEnabled = settingsViewModel::setNotificationsEnabled,
@@ -3490,15 +3480,6 @@ fun ColumbaNavigation(
                     )
                 }
 
-                // One-time anonymous crash-reporting opt-in for existing users. The
-                // ViewModel gates visibility (sentry flavor, onboarding complete, prompt
-                // not yet seen, not already opted in) and marks it seen on either choice.
-                if (showCrashReportingOptIn) {
-                    network.columba.app.ui.screens.settings.dialogs.CrashReportingOptInDialog(
-                        onEnable = { settingsViewModel.enableCrashReportingFromPrompt() },
-                        onDismiss = { settingsViewModel.dismissCrashReportingPrompt() },
-                    )
-                }
             }
         }
     }

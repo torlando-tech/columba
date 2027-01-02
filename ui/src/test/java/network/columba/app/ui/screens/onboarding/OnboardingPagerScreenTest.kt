@@ -1,12 +1,6 @@
 package network.columba.app.ui.screens.onboarding
 
-import android.Manifest
 import android.app.Application
-import androidx.activity.compose.LocalActivityResultRegistryOwner
-import androidx.activity.result.ActivityResultRegistry
-import androidx.activity.result.ActivityResultRegistryOwner
-import androidx.activity.result.contract.ActivityResultContract
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -20,11 +14,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
@@ -67,7 +59,7 @@ class OnboardingPagerScreenTest {
     val composeTestRule get() = composeRule
 
     /**
-     * Every test renders both flavor variants: the crash-reporting page present and absent.
+     * Both build variants now share the same four setup pages.
      *
      * `setContent` may only run once per test, so the variant flips inside one composition:
      * the test body runs once per variant, [renderFixture] (or a direct `currentContent`
@@ -87,18 +79,46 @@ class OnboardingPagerScreenTest {
         }
         composeTestRule.waitForIdle()
         body(false)
+        currentContent = {}
         crashReportingAvailableState.value = true
         composeTestRule.waitForIdle()
         body(true)
     }
 
-    /** Page index for [page] under the given variant, mirroring `onboardingPages`. */
     private fun pageIndex(
         page: OnboardingPage,
-        crashReportingAvailable: Boolean,
-    ): Int = onboardingPages(crashReportingAvailable).indexOf(page)
+        @Suppress("UNUSED_PARAMETER") variant: Boolean,
+    ): Int = OnboardingPage.entries.indexOf(page)
 
-    // ========== Test 1: Initial render shows welcome page (page 0) ==========
+    @Test
+    fun internetContinueStartsVerificationOnce() {
+        var checks = 0
+        composeRule.setContent {
+            OnboardingScreenTestFixtures(
+                crashReportingAvailable = false,
+                currentPage = OnboardingPage.CONNECTIVITY.ordinal,
+                selectedInterfaces = setOf(OnboardingInterfaceType.TCP),
+                verification = OnboardingVerificationStatus(),
+            ).Render(onStartMessaging = { checks++ })
+        }
+        composeRule.onNodeWithText("Continue").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, checks)
+    }
+
+    @Test
+    fun systemBackFromCompletionReturnsToConnections() {
+        lateinit var dispatcher: androidx.activity.OnBackPressedDispatcher
+        val pages = mutableListOf<Int>()
+        composeRule.setContent {
+            dispatcher = checkNotNull(androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+            OnboardingScreenTestFixtures(crashReportingAvailable = false, currentPage = OnboardingPage.COMPLETE.ordinal)
+                .Render(onCurrentPageChange = { pages.add(it) })
+        }
+        composeRule.runOnIdle { dispatcher.onBackPressed() }
+        composeRule.waitForIdle()
+        assertEquals(OnboardingPage.CONNECTIVITY.ordinal, pages.last())
+    }
 
     @Test
     fun connectionPromptNamesBothServersAndRequiresConsent() {
@@ -228,16 +248,12 @@ class OnboardingPagerScreenTest {
     }
 
     @Test
-    fun pagerContainsAllPages_page3_permissionsPage() {
-        bothVariants { crashReportingAvailable ->
-            renderFixture(crashReportingAvailable, currentPage = 3)
-            composeTestRule.waitForIdle()
-            // Check for permissions-related content
-        }
+    fun connectivityLeadsStraightToVerification() {
+        assertEquals(listOf(OnboardingPage.WELCOME, OnboardingPage.IDENTITY, OnboardingPage.CONNECTIVITY, OnboardingPage.COMPLETE), OnboardingPage.entries)
     }
 
     @Test
-    fun pagerContainsAllPages_page4_completePage() {
+    fun pagerContainsAllPages_page3_completePage() {
         bothVariants { crashReportingAvailable ->
             // Given - on the CompletePage
             val completePageIndex = pageIndex(OnboardingPage.COMPLETE, crashReportingAvailable)
@@ -480,15 +496,6 @@ class OnboardingPagerScreenTest {
         }
     }
 
-    @Test
-    fun topBar_displaysSkipButton_onPage3() {
-        bothVariants { crashReportingAvailable ->
-            renderFixture(crashReportingAvailable, currentPage = 3)
-            composeTestRule.waitForIdle()
-            composeTestRule.onNodeWithText("Skip").assertIsDisplayed()
-        }
-    }
-
     // ========== Lifecycle Observer Tests ==========
 
     @Test
@@ -505,7 +512,6 @@ class OnboardingPagerScreenTest {
             renderFixture(
                 crashReportingAvailable,
                 onCheckInitialBatteryState = {
-                    println("SCRATCH battery check")
                     initialCheckCalled = true
                 },
                 onRefreshPermissionState = { refreshCalled = true },
@@ -659,114 +665,6 @@ class OnboardingPagerScreenTest {
         }
     }
 
-    /**
-     * Stands in for the host activity's registry, so a test can name the contract and the permission
-     * the screen asks the system for instead of only observing that no result came back.
-     */
-    private class RecordingActivityResultRegistry : ActivityResultRegistry() {
-        var launchedContract: ActivityResultContract<*, *>? = null
-        var launchedInput: Any? = null
-
-        override fun <I, O> onLaunch(
-            requestCode: Int,
-            contract: ActivityResultContract<I, O>,
-            input: I,
-            options: ActivityOptionsCompat?,
-        ) {
-            launchedContract = contract
-            launchedInput = input
-        }
-    }
-
-    /** Hands the recorder above to [LocalActivityResultRegistryOwner]. */
-    private class RecordingRegistryOwner(
-        override val activityResultRegistry: RecordingActivityResultRegistry,
-    ) : ActivityResultRegistryOwner
-
-    @Test
-    fun notificationEnable_onApi33AndUp_defersToSystemDialog() {
-        // Given - permissions page, notifications ungranted (the fixture default), Android 14 (class @Config)
-        bothVariants { crashReportingAvailable ->
-            val permissionRequests = RecordingActivityResultRegistry()
-            publishContent(crashReportingAvailable) {
-                CompositionLocalProvider(
-                    LocalActivityResultRegistryOwner provides RecordingRegistryOwner(permissionRequests),
-                ) {
-                    OnboardingScreenTestFixtures(
-                        crashReportingAvailable = crashReportingAvailable,
-                        currentPage = pageIndex(OnboardingPage.PERMISSIONS, crashReportingAvailable),
-                    ).Render()
-                }
-            }
-
-            // The page renders the notification card above the battery card, so both "Enable" buttons
-            // belong to those two cards and the first one is the notification card's.
-            assertEquals(
-                "both permission cards should offer an Enable button before any permission is granted",
-                2,
-                composeTestRule.onAllNodesWithText("Enable").fetchSemanticsNodes().size,
-            )
-
-            // When
-            // The notification card sits below the fold on the harness's small default window, so the
-            // tap has to scroll it in first.
-            composeTestRule.onAllNodesWithText("Enable")[0].performScrollTo().performClick()
-            composeTestRule.waitForIdle()
-
-            // Then - the tap does ask the system for POST_NOTIFICATIONS, through the single-permission
-            // contract ...
-            assertTrue(
-                "the notification request should use RequestPermission",
-                permissionRequests.launchedContract is ActivityResultContracts.RequestPermission,
-            )
-            assertEquals(
-                "the notification request should ask for POST_NOTIFICATIONS",
-                Manifest.permission.POST_NOTIFICATIONS,
-                permissionRequests.launchedInput,
-            )
-            // ... and the screen must not report a result it does not have: the card keeps its button,
-            // still ungranted.
-            assertEquals(
-                "a deferred request must not mark the notification card granted",
-                2,
-                composeTestRule.onAllNodesWithText("Enable").fetchSemanticsNodes().size,
-            )
-        }
-    }
-
-    @Test
-    @Config(sdk = [32])
-    fun notificationEnable_beforeAndroid13_reportsGrantedImmediately() {
-        // Given - same page below Android 13, where POST_NOTIFICATIONS is install-time and the
-        // page has no dialog to wait for
-        bothVariants { crashReportingAvailable ->
-            val permissionResults = mutableListOf<Boolean>()
-            publishContent(crashReportingAvailable) {
-                OnboardingScreenTestFixtures(
-                    crashReportingAvailable = crashReportingAvailable,
-                    currentPage = pageIndex(OnboardingPage.PERMISSIONS, crashReportingAvailable),
-                ).Render(onNotificationPermissionResult = { permissionResults.add(it) })
-            }
-            assertEquals(
-                "both permission cards should offer an Enable button before any permission is granted",
-                2,
-                composeTestRule.onAllNodesWithText("Enable").fetchSemanticsNodes().size,
-            )
-
-            // When
-            composeTestRule.onAllNodesWithText("Enable")[0].performScrollTo().performClick()
-            composeTestRule.waitForIdle()
-
-            // Then - below 13 the tap is the whole request: the page reports the permission as held,
-            // which is what marks the card granted
-            assertTrue(
-                "the screen should report notifications granted exactly once",
-                permissionResults == listOf(true),
-            )
-        }
-        composeTestRule.waitForIdle()
-    }
-
     // ========== Test Helpers ==========
 
     @Suppress("LongParameterList")
@@ -781,7 +679,6 @@ class OnboardingPagerScreenTest {
         onCurrentPageChange: (Int) -> Unit = {},
         onInterfaceToggle: (OnboardingInterfaceType) -> Unit = {},
         onRequestBlePermissions: () -> Unit = {},
-        onNotificationPermissionResult: (Boolean) -> Unit = {},
         onImportData: () -> Unit = {},
         onCheckInitialBatteryState: () -> Unit = {},
         onRefreshPermissionState: () -> Unit = {},
@@ -802,7 +699,6 @@ class OnboardingPagerScreenTest {
                     onCurrentPageChange = onCurrentPageChange,
                     onInterfaceToggle = onInterfaceToggle,
                     onRequestBlePermissions = onRequestBlePermissions,
-                    onNotificationPermissionResult = onNotificationPermissionResult,
                     onImportData = onImportData,
                     onCheckInitialBatteryState = onCheckInitialBatteryState,
                     onRefreshPermissionState = onRefreshPermissionState,

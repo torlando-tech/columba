@@ -117,6 +117,7 @@ class IdentityManagerViewModel
         private val identityKeyProvider: network.columba.app.data.crypto.IdentityKeyProvider,
         private val rnsCore: RnsCore,
         private val interfaceConfigManager: InterfaceConfigManager,
+        private val settings: network.columba.app.repository.SettingsRepository,
     ) : ViewModel() {
         /**
          * All identities, ordered by last used timestamp.
@@ -147,7 +148,7 @@ class IdentityManagerViewModel
         /**
          * URI of the exported identity file (cache), used for SAF save.
          */
-        private var _exportedIdentityUri: Uri? = null
+        private var pendingExport: Pair<String, Uri>? = null
 
         /**
          * Create a new identity with the given display name.
@@ -531,6 +532,7 @@ class IdentityManagerViewModel
                     filePath = import.filePath,
                     keyData = import.keyData,
                 ).onSuccess {
+                    recordBackup(import.identityHash)
                     _uiState.value = IdentityManagerUiState.Success(UiMessage.Text(R.string.identity_imported))
                 }.onFailure { e ->
                     _uiState.value =
@@ -648,7 +650,7 @@ class IdentityManagerViewModel
                         identityRepository
                             .exportIdentity(identityHash, fileData)
                             .onSuccess { uri ->
-                                _exportedIdentityUri = uri
+                                pendingExport = identityHash to uri
                                 _uiState.value = IdentityManagerUiState.ExportReady(uri)
                             }.onFailure { e ->
                                 _uiState.value =
@@ -736,6 +738,7 @@ class IdentityManagerViewModel
                         identityKeyProvider
                             .enablePasswordProtection(identityHash, password)
                             .onSuccess {
+                                recordBackup(identityHash)
                                 _uiState.value =
                                     IdentityManagerUiState.Success(UiMessage.Text(R.string.identity_imported))
                             }.onFailure { protectError ->
@@ -972,6 +975,7 @@ class IdentityManagerViewModel
                             filePath = resultFilePath,
                             keyData = keyData,
                         ).onSuccess {
+                            recordBackup(identityHash)
                             _uiState.value =
                                 IdentityManagerUiState.Success(
                                     UiMessage.Text(R.string.identity_imported_from_backup),
@@ -1016,7 +1020,7 @@ class IdentityManagerViewModel
          * Save the exported identity file to a user-chosen destination via SAF.
          */
         fun saveExportedIdentityToFile(destinationUri: Uri) {
-            val sourceUri = _exportedIdentityUri ?: return
+            val (hash, sourceUri) = pendingExport ?: return
             viewModelScope.launch {
                 val copied =
                     try {
@@ -1040,9 +1044,10 @@ class IdentityManagerViewModel
                         IdentityManagerUiState.Error(UiMessage.Text(R.string.identity_open_file_failed))
                     return@launch
                 }
+                recordBackup(hash)
                 _uiState.value =
                     IdentityManagerUiState.Success(UiMessage.Text(R.string.identity_exported))
-                _exportedIdentityUri = null
+                pendingExport = null
             }
         }
 
@@ -1053,8 +1058,16 @@ class IdentityManagerViewModel
             _uiState.value = IdentityManagerUiState.Idle
         }
 
+        private suspend fun recordBackup(hash: String) {
+            try {
+                settings.markBackupHandled(hash)
+            } catch (error: java.io.IOException) {
+                Log.w(TAG, "Could not persist backup reminder state", error)
+            }
+        }
+
         override fun onCleared() {
             super.onCleared()
-            _exportedIdentityUri = null
+            pendingExport = null
         }
     }

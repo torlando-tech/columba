@@ -179,6 +179,19 @@ class BatteryOptimizationManagerTest {
         )
     }
 
+    @Test
+    fun unavailableSettingsDoNotConsumeTheReminder() {
+        val unavailable = object : android.content.ContextWrapper(activity) {
+            override fun startActivity(intent: android.content.Intent) {
+                throw android.content.ActivityNotFoundException()
+            }
+        }
+        org.junit.Assert.assertFalse(BatteryOptimizationManager.requestBatteryOptimizationExemption(unavailable))
+        assertTrue(BatteryOptimizationManager.shouldPromptForExemption(activity))
+        BatteryOptimizationManager.recordPromptShown(activity)
+        org.junit.Assert.assertFalse(BatteryOptimizationManager.shouldPromptForExemption(activity))
+    }
+
     // ========== isIgnoringBatteryOptimizations Tests ==========
 
     @Test

@@ -62,7 +62,6 @@ class OnboardingViewModelPermissionsTest {
     private lateinit var mockIdentityRepository: IdentityRepository
     private lateinit var mockInterfaceRepository: InterfaceRepository
     private lateinit var mockInterfaceConfigManager: InterfaceConfigManager
-    private lateinit var mockCrashReportManager: network.columba.app.util.CrashReportManager
     private lateinit var mockNotificationHelper: NotificationHelper
     private val testDispatcher = StandardTestDispatcher()
     private lateinit var context: Context
@@ -76,10 +75,8 @@ class OnboardingViewModelPermissionsTest {
         mockIdentityRepository = mockk()
         mockInterfaceRepository = mockk()
         mockInterfaceConfigManager = mockk()
-        mockCrashReportManager = mockk()
         mockNotificationHelper = mockk()
         coEvery { mockNotificationHelper.setMessagePrivacyLevel(any()) } just Runs
-        coEvery { mockCrashReportManager.updateCrashReportingConsent(any(), any(), any()) } returns Unit
 
         coEvery { mockSettingsRepository.hasCompletedOnboardingFlow } returns MutableStateFlow(false)
         coEvery { mockSettingsRepository.notificationPrivacyLevelFlow } returns MutableStateFlow(NotificationPrivacyLevel.FULL)
@@ -107,12 +104,12 @@ class OnboardingViewModelPermissionsTest {
             mockIdentityRepository,
             mockInterfaceRepository,
             mockInterfaceConfigManager,
-            mockCrashReportManager,
             mockNotificationHelper,
             mockk(),
             mockk<network.columba.app.rns.api.RnsCore>(),
             mockk<network.columba.app.rns.api.RnsLxmf>(),
             androidx.lifecycle.SavedStateHandle(),
+            mockk(),
         )
 
     private fun stubBlePermissionsAllGranted() {

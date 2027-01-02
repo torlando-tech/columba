@@ -14,17 +14,21 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
+import network.columba.app.data.model.NotificationPrivacyLevel
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.ui.R
 import network.columba.app.viewmodel.SettingsCardId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -67,6 +71,7 @@ class SettingsScreenPermissionTest {
     private fun settingsHarness(
         notificationsEnabled: Boolean = true,
         hasRequested: Boolean = false,
+        privacyLevel: NotificationPrivacyLevel = NotificationPrivacyLevel.FULL,
     ): SettingsScreenHarness {
         val initialState =
             SettingsScreenHarness
@@ -74,6 +79,7 @@ class SettingsScreenPermissionTest {
                 .copy(
                     notificationsEnabled = notificationsEnabled,
                     hasRequestedNotificationPermission = hasRequested,
+                    notificationPrivacyLevel = privacyLevel,
                 )
         return SettingsScreenHarness(
             composeRule,
@@ -84,6 +90,12 @@ class SettingsScreenPermissionTest {
 
     private fun assertActionShown(text: String) {
         composeRule.onNodeWithText(text).performScrollTo().assertIsDisplayed()
+    }
+
+    private fun confirmDisclosure() {
+        composeRule.onNodeWithText("Choose what appears on your lock screen", substring = true).assertExists()
+        composeRule.onNodeWithText("Continue").performClick()
+        composeRule.waitForIdle()
     }
 
     private fun tapAction(text: String) {
@@ -177,6 +189,7 @@ class SettingsScreenPermissionTest {
         val harness = settingsHarness(notificationsEnabled = false)
         harness.show()
         tapMasterSwitch()
+        confirmDisclosure()
 
         val started = shadowOf(composeRule.activity).nextStartedActivityForResult
         assertNotNull("Toggle-on while denied must launch the permission request", started)
@@ -189,12 +202,99 @@ class SettingsScreenPermissionTest {
     }
 
     @Test
+    fun disclosurePrivacyChoice_isSavedBeforePermissionRequest() {
+        setNotificationPermission(granted = false)
+
+        val harness = settingsHarness(notificationsEnabled = false)
+        val save = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        harness.pendingPrivacySave = save
+        harness.show()
+        tapMasterSwitch()
+        composeRule
+            .onAllNodes(hasRole(Role.RadioButton) and hasText("Name only", substring = true) and isEnabled())[0]
+            .performClick()
+        composeRule.onNodeWithText("Continue").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(NotificationPrivacyLevel.NAME_ONLY), harness.notificationPrivacySelections)
+        assertNull(shadowOf(composeRule.activity).nextStartedActivityForResult)
+        assertTrue(save.complete(true))
+        composeRule.waitForIdle()
+        val started = shadowOf(composeRule.activity).nextStartedActivityForResult
+        assertNotNull(started)
+        assertPermissionRequestIntent(started.intent, "Disclosure must still request notification permission")
+        assertNull(shadowOf(composeRule.activity).nextStartedActivityForResult)
+    }
+
+    @Test
+    fun failedPrivacySaveDoesNotRequestPermission() {
+        setNotificationPermission(granted = false)
+
+        val harness = settingsHarness(notificationsEnabled = false)
+        harness.show()
+        val initialLevel = harness.state.value.notificationPrivacyLevel
+        tapMasterSwitch()
+        harness.privacySaveResult = false
+        composeRule
+            .onAllNodes(hasRole(Role.RadioButton) and hasText("Name only", substring = true) and isEnabled())[0]
+            .performClick()
+        composeRule.onNodeWithText("Continue").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(NotificationPrivacyLevel.NAME_ONLY), harness.notificationPrivacySelections)
+        assertEquals(initialLevel, harness.state.value.notificationPrivacyLevel)
+        assertNull(shadowOf(composeRule.activity).nextStartedActivityForResult)
+        composeRule.onNodeWithText("Could not save your choice", substring = true).assertExists()
+    }
+
+    @Test
+    fun confirmedRequestWaitsForResumeWhenSaveFinishesInBackground() {
+        setNotificationPermission(granted = false)
+        val harness = settingsHarness(notificationsEnabled = false)
+        val save = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        harness.pendingPrivacySave = save
+        harness.show()
+        tapMasterSwitch()
+        confirmDisclosure()
+        val activity = shadowOf(composeRule.activity)
+        val scenario = composeRule.activityRule.scenario
+        scenario.moveToState(Lifecycle.State.CREATED)
+        composeRule.runOnUiThread { save.complete(true) }
+        assertNull(activity.nextStartedActivityForResult)
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        composeRule.waitForIdle()
+        val started = activity.nextStartedActivityForResult
+        assertNotNull(started)
+        assertPermissionRequestIntent(started.intent, "Resume should continue the confirmed request")
+        assertNull(activity.nextStartedActivityForResult)
+    }
+
+    @Test
+    fun cancellingPendingSaveSuppressesPermissionRequest() {
+        setNotificationPermission(granted = false)
+        val harness = settingsHarness(notificationsEnabled = false)
+        val save = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        harness.pendingPrivacySave = save
+        harness.show()
+        tapMasterSwitch()
+        confirmDisclosure()
+        assertEquals(listOf(NotificationPrivacyLevel.FULL), harness.notificationPrivacySelections)
+        assertNull(shadowOf(composeRule.activity).nextStartedActivityForResult)
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.waitForIdle()
+        assertTrue(save.complete(true))
+        composeRule.waitForIdle()
+        assertNull(shadowOf(composeRule.activity).nextStartedActivityForResult)
+    }
+
+    @Test
     fun grantingPermissionFromToggleRequest_persistsEnabled() {
         setNotificationPermission(granted = false)
 
         val harness = settingsHarness(notificationsEnabled = false)
         harness.show()
         tapMasterSwitch()
+        confirmDisclosure()
 
         val started = shadowOf(composeRule.activity).nextStartedActivityForResult
         assertNotNull(started)
@@ -216,6 +316,7 @@ class SettingsScreenPermissionTest {
 
         settingsHarness().show()
         tapAction(grantLabel())
+        confirmDisclosure()
 
         val started = shadowOf(composeRule.activity).nextStartedActivityForResult
         assertNotNull("Grant permission must launch the system permission dialog", started)
@@ -232,6 +333,7 @@ class SettingsScreenPermissionTest {
         val harness = settingsHarness()
         harness.show()
         tapAction(grantLabel())
+        confirmDisclosure()
 
         val started = shadowOf(composeRule.activity).nextStartedActivityForResult
         assertNotNull(started)
@@ -290,6 +392,7 @@ class SettingsScreenPermissionTest {
         val harness = settingsHarness()
         harness.show()
         tapAction(grantLabel())
+        confirmDisclosure()
 
         val started = shadowOf(composeRule.activity).nextStartedActivityForResult
         assertNotNull(started)

@@ -39,6 +39,7 @@ import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -3721,7 +3722,27 @@ class SettingsViewModelTest {
         }
 
     @Test
-    fun `setNotificationPrivacyLevel saves through helper and state follows the stored level`() =
+    fun `leaving Settings cancels only the waiter while the privacy save completes`() =
+        runTest {
+            val level = network.columba.app.data.model.NotificationPrivacyLevel.NONE
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            coEvery { notificationHelper.setMessagePrivacyLevel(level) } coAnswers {
+                started.complete(Unit)
+                release.await()
+            }
+            viewModel = createViewModel()
+            val save = viewModel.saveNotificationPrivacyLevel(level)
+            val waiter = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { save.await() }
+            started.await()
+            waiter.cancel()
+            waiter.join()
+            release.complete(Unit)
+            assertTrue(save.await())
+        }
+
+    @Test
+    fun `saveNotificationPrivacyLevel returns success and state follows the stored level`() =
         runTest {
             val privacyFlow =
                 MutableStateFlow(network.columba.app.data.model.NotificationPrivacyLevel.DEFAULT)
@@ -3736,8 +3757,10 @@ class SettingsViewModelTest {
                     state = awaitItem()
                 }
 
-                viewModel.setNotificationPrivacyLevel(
-                    network.columba.app.data.model.NotificationPrivacyLevel.NAME_ONLY,
+                assertTrue(
+                    viewModel.saveNotificationPrivacyLevel(
+                        network.columba.app.data.model.NotificationPrivacyLevel.NAME_ONLY,
+                    ).await(),
                 )
                 privacyFlow.value = network.columba.app.data.model.NotificationPrivacyLevel.NAME_ONLY
                 state = expectMostRecentItem()
@@ -3755,6 +3778,26 @@ class SettingsViewModelTest {
                     network.columba.app.data.model.NotificationPrivacyLevel.NAME_ONLY,
                 )
             }
+        }
+
+    @Test
+    fun `saveNotificationPrivacyLevel returns false when helper save fails`() =
+        runTest {
+            val privacyFlow =
+                MutableStateFlow(network.columba.app.data.model.NotificationPrivacyLevel.DEFAULT)
+            every { settingsRepository.notificationPrivacyLevelFlow } returns privacyFlow
+            coEvery {
+                notificationHelper.setMessagePrivacyLevel(
+                    network.columba.app.data.model.NotificationPrivacyLevel.NONE,
+                )
+            } throws IOException()
+            viewModel = createViewModel()
+
+            assertFalse(
+                viewModel.saveNotificationPrivacyLevel(
+                    network.columba.app.data.model.NotificationPrivacyLevel.NONE,
+                ).await(),
+            )
         }
 
     @Test

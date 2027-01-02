@@ -5,12 +5,14 @@ import android.content.SharedPreferences
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import network.columba.app.telemetry.CrashReporter
 import network.columba.app.telemetry.CrashReporterProvider
 import network.columba.app.telemetry.CrashReportingConsentStore
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -133,11 +135,7 @@ class CrashReportManager
                 synchronized(consentLock) {
                     if (revision != consentRevision) return
                     val allowed = persisted && isCrashReportingConsentGranted()
-                    try {
-                        if (!allowed) writeStartupConsent(false)
-                    } finally {
-                        reporter.setEnabled(allowed)
-                    }
+                    if (allowed) reporter.setEnabled(true) else disableReporting(reporter)
                 }
             }
         }
@@ -155,30 +153,45 @@ class CrashReportManager
             val revision =
                 synchronized(consentLock) {
                     consentRevision++
-                    if (!granted) {
-                        try {
-                            // Deny the next process before SDK shutdown can block or be interrupted.
-                            writeStartupConsent(false)
-                        } finally {
-                            reporter.setEnabled(false)
-                        }
-                    }
+                    if (!granted) disableReporting(reporter)
                     consentRevision
                 }
             consentPersistence.withLock {
                 if (synchronized(consentLock) { revision != consentRevision }) return
                 persistConsent(granted)
-                synchronized(consentLock) {
-                    if (granted && revision == consentRevision) {
-                        writeStartupConsent(true)
-                        reporter.setEnabled(true)
+                if (!granted) return
+                val failure =
+                    synchronized(consentLock) {
+                        if (revision != consentRevision) return
+                        try {
+                            reportingConsent.writeConsent(true)
+                            reporter.setEnabled(true)
+                            null
+                        } catch (error: IOException) {
+                            // A failed commit can still change the in-memory SharedPreferences.
+                            disableReporting(reporter)
+                            error
+                        }
                     }
+                if (failure != null) {
+                    // Still under consentPersistence. A newer choice cannot be overwritten by rollback.
+                    withContext(NonCancellable) { persistConsent(false) }
+                    throw failure
                 }
             }
         }
 
-        private fun writeStartupConsent(granted: Boolean) {
-            reportingConsent.writeConsent(granted)
+        /** Deny startup before SDK shutdown. A journal failure must not prevent the DataStore opt-out. */
+        private fun disableReporting(reporter: CrashReporter) {
+            try {
+                try {
+                    reportingConsent.writeConsent(false)
+                } finally {
+                    reporter.setEnabled(false)
+                }
+            } catch (error: IOException) {
+                Log.e(TAG, "Failed to persist crash reporting shutdown", error)
+            }
         }
 
         /**

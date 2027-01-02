@@ -46,9 +46,7 @@ import org.robolectric.annotation.GraphicsMode
  * still measured as if it were normal size, so the overflow this class exists to catch would be
  * invisible.
  *
- * Both flavor variants are rendered: the screen takes `crashReportingAvailable` as a plain
- * parameter, so this single-flavor module pins the welcome page with and without the
- * crash-reporting page in the flow.
+ * Both build variants now render the same four pages.
  */
 @OptIn(ExperimentalTestApi::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -105,7 +103,7 @@ class OnboardingPagerScreenFontScaleTest {
     }
 
     private fun renderWelcomePage(crashReportingAvailable: Boolean) {
-        val pages = onboardingPages(crashReportingAvailable)
+        val pages = OnboardingPage.entries
         val fixture =
             OnboardingScreenTestFixtures(
                 crashReportingAvailable = crashReportingAvailable,

@@ -37,9 +37,7 @@ import org.robolectric.annotation.GraphicsMode
  * `@GraphicsMode(NATIVE)` per plan §2.1: text measurement, and therefore what overflows a short
  * landscape window, is unobservable under Robolectric's legacy text stubs.
  *
- * Both flavor variants are rendered: the screen takes `crashReportingAvailable` as a plain
- * parameter, so this single-flavor module pins the welcome page with and without the
- * crash-reporting page in the flow.
+ * Both build variants now render the same four pages.
  */
 @OptIn(ExperimentalTestApi::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -88,7 +86,7 @@ class OnboardingPagerScreenLandscapeTest {
     }
 
     private fun renderWelcomePage(crashReportingAvailable: Boolean) {
-        val pages = onboardingPages(crashReportingAvailable)
+        val pages = OnboardingPage.entries
         val fixture =
             OnboardingScreenTestFixtures(
                 crashReportingAvailable = crashReportingAvailable,

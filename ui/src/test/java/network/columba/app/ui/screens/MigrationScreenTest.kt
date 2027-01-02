@@ -256,13 +256,8 @@ class MigrationScreenTest {
         composeTestRule
             .onNodeWithText(resText(R.string.migration_import_result_counts, 2, 10, 3, 4, 1, 0))
             .assertIsDisplayed()
-        // Robolectric denies POST_NOTIFICATIONS, so onImportComplete waits behind the
-        // notification-permission gate: "Not now" releases it exactly once.
-        assertEquals(0, completed)
-        composeTestRule
-            .onNodeWithText(resText(R.string.migration_enable_notifications_title))
-            .assertIsDisplayed()
-        composeTestRule.onNodeWithText(resText(R.string.ble_perm_not_now)).performClick()
+        // Even with notifications denied, completing a restore is never gated.
+        composeTestRule.onNodeWithText(resText(R.string.migration_enable_notifications_title)).assertDoesNotExist()
         assertEquals(1, completed)
     }
 

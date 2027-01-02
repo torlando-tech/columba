@@ -26,27 +26,8 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 /**
- * Layer A of the UI extraction harness for [OnboardingPagerScreen]
- * (`.scratch/ui-extraction-harness/plan-harness.md` §1): the accessibility tree of the first-run
- * flow as committed text, one golden per state the extraction can put the pager in.
- *
- * `OnboardingPagerScreenTest` asserts individual nodes - this label shows, that button is enabled -
- * but never the tree those assertions live in, and it deliberately stops short of the pages: two
- * of its tests note that "In Robolectric, HorizontalPager may not properly render non-initial
- * pages" and verify a side effect instead of the rendered page (`completionCallback_invokedWith*`).
- * On this screen the unnamed surface is the whole flow: the page list is built from the
- * `crashReportingAvailable` seam parameter, the pager is `userScrollEnabled = false` so buttons are
- * the only way forward, and the Bluetooth LE card does not toggle an interface - it opens a
- * permission sheet. An extraction that drops the top bar, reorders the interface cards, or wires
- * the BLE card straight to the view model keeps every existing assertion green while a screen
- * reader walks a different flow.
- *
- * The goldens are the states the issue names: the welcome page, the connectivity page, the BLE
- * permission sheet summoned from it, and the permissions page.
- *
- * The screen no longer reads `BuildConfig`: the crash-reporting opt-in page is gated by the
- * `crashReportingAvailable` seam parameter, so every state is rendered against BOTH variants and
- * each golden pair (`<name>` and `<name>-sentry`) stays live in this single-flavor module.
+ * Check the accessibility tree of the shared four-page setup, including the
+ * Bluetooth permission sheet and the final page without optional prompts.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -60,7 +41,7 @@ class OnboardingPagerScreenSemanticsTest {
     val composeTestRule get() = composeRule
 
     /**
-     * Both flavor variants: the crash-reporting page present and absent. `setContent` may only
+     * Exercise both fixture labels with the same pager. `setContent` may only
      * run once per test, so the variant flips inside one composition; `key()` forces a fresh
      * subtree (fresh pager) per variant, so each golden matches a from-scratch render.
      */
@@ -88,17 +69,13 @@ class OnboardingPagerScreenSemanticsTest {
         body(true)
     }
 
-    /**
-     * The crash-reporting opt-in page exists only in the sentry variant, so the page count, the
-     * page-indicator dots and the pager's scroll range differ between variants. Each variant keeps
-     * its own goldens rather than this class failing in the variant it was not recorded in.
-     */
+    // Retain both sets of goldens so an accidental difference remains visible.
     private fun flavorSuffix(crashReportingAvailable: Boolean) = if (crashReportingAvailable) "-sentry" else ""
 
     @Test
     fun onboardingPagerScreen_welcomePage_recordsTopBarAndCallToAction() {
         bothVariants { crashReportingAvailable ->
-            render(pages(crashReportingAvailable).indexOf(OnboardingPage.WELCOME), crashReportingAvailable)
+            render(OnboardingPage.entries.indexOf(OnboardingPage.WELCOME), crashReportingAvailable)
 
             val tree = screenTree()
             assertSemanticsSnapshot(
@@ -125,7 +102,7 @@ class OnboardingPagerScreenSemanticsTest {
     @Test
     fun onboardingPagerScreen_connectivityPage_recordsInterfaceOptions() {
         bothVariants { crashReportingAvailable ->
-            render(pages(crashReportingAvailable).indexOf(OnboardingPage.CONNECTIVITY), crashReportingAvailable)
+            render(OnboardingPage.entries.indexOf(OnboardingPage.CONNECTIVITY), crashReportingAvailable)
 
             val tree = screenTree()
             assertSemanticsSnapshot(
@@ -147,7 +124,7 @@ class OnboardingPagerScreenSemanticsTest {
     @Test
     fun onboardingPagerScreen_bleCardTap_recordsPermissionSheetTree() {
         bothVariants { crashReportingAvailable ->
-            render(pages(crashReportingAvailable).indexOf(OnboardingPage.CONNECTIVITY), crashReportingAvailable)
+            render(OnboardingPage.entries.indexOf(OnboardingPage.CONNECTIVITY), crashReportingAvailable)
 
             // The Bluetooth card sits below the fold on the harness's small default window: the page
             // has to scroll it into the viewport before the tap is dispatched to it.
@@ -178,30 +155,15 @@ class OnboardingPagerScreenSemanticsTest {
     }
 
     @Test
-    fun onboardingPagerScreen_permissionsPage_recordsPermissionCards() {
+    fun onboardingPagerScreen_completePage_hasNoPermissionPrompt() {
         bothVariants { crashReportingAvailable ->
-            render(pages(crashReportingAvailable).indexOf(OnboardingPage.PERMISSIONS), crashReportingAvailable)
-
+            render(OnboardingPage.COMPLETE.ordinal, crashReportingAvailable)
             val tree = screenTree()
-            assertSemanticsSnapshot(
-                name = "OnboardingPager-permissions",
-                state = "permissions page, nothing granted yet",
-                tree = tree,
-                crashReportingAvailable = crashReportingAvailable,
-            )
-
-            for (label in PERMISSIONS_LABELS) {
-                assertTrue(
-                    "permission card missing from the accessibility tree: $label\n$tree",
-                    hasTextElement(tree, label),
-                )
-            }
+            assertSemanticsSnapshot("OnboardingPager-complete", "final page", tree, crashReportingAvailable)
+            assertTrue(hasTextElement(tree, "You're all set!"))
+            assertTrue(!hasTextElement(tree, "Stay Connected"))
         }
     }
-
-    // ========== Helpers ==========
-
-    private fun pages(crashReportingAvailable: Boolean) = onboardingPages(crashReportingAvailable)
 
     private fun render(
         currentPage: Int,
@@ -278,9 +240,6 @@ class OnboardingPagerScreenSemanticsTest {
 
         /** The disclosure the Bluetooth card opens instead of toggling the interface. */
         val BLE_SHEET_LABELS = listOf("Bluetooth Permissions Required", "Grant Permissions", "Not Now")
-
-        /** The two cards whose state the screen's ON_RESUME observer refreshes. */
-        val PERMISSIONS_LABELS = listOf("Stay Connected", "Notifications", "Unrestricted Battery")
 
         val SKIP = Regex("Text = '\\[Skip\\]'")
     }

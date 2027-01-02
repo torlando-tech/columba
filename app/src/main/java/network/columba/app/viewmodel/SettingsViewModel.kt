@@ -1,11 +1,12 @@
 package network.columba.app.viewmodel
 
 import android.util.Log
-import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +30,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import network.columba.app.BuildConfig
 import network.columba.app.domain.util.HexCodec
 import network.columba.app.R
 import network.columba.app.data.model.EnrichedContact
@@ -2042,18 +2042,19 @@ class SettingsViewModel
          * [NotificationHelper.setMessagePrivacyLevel] so the save runs under the same lock
          * as notification posting, and tightening drops message notifications already shown.
          */
-        fun setNotificationPrivacyLevel(level: NotificationPrivacyLevel) {
-            viewModelScope.launch {
+        fun saveNotificationPrivacyLevel(level: NotificationPrivacyLevel): Deferred<Boolean> =
+            viewModelScope.async {
                 try {
                     notificationHelper.setMessagePrivacyLevel(level)
                     Log.d(TAG, "Message privacy level: ${level.name}")
+                    true
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     Log.e(TAG, "Error saving message privacy level", e)
+                    false
                 }
             }
-        }
 
         /**
          * Set the master allow-voice-calls setting.
@@ -2103,10 +2104,14 @@ class SettingsViewModel
          */
         fun setCrashReportingEnabled(enabled: Boolean) {
             viewModelScope.launch {
-                crashReportManager.updateCrashReportingConsent(enabled) { granted ->
-                    settingsRepository.setCrashReportingConsent(granted)
+                try {
+                    crashReportManager.updateCrashReportingConsent(enabled) { granted ->
+                        settingsRepository.setCrashReportingConsent(granted)
+                    }
+                    Log.d(TAG, "Crash reporting ${if (enabled) "enabled" else "disabled"}")
+                } catch (error: java.io.IOException) {
+                    Log.e(TAG, "Could not save crash reporting preference", error)
                 }
-                Log.d(TAG, "Crash reporting ${if (enabled) "enabled" else "disabled"}")
             }
         }
 
@@ -2159,41 +2164,6 @@ class SettingsViewModel
             viewModelScope.launch {
                 settingsRepository.setAppLockRelockInterval(minutes)
                 Log.d(TAG, "App lock re-lock interval: $minutes min")
-            }
-        }
-
-        /**
-         * Whether to show the one-time crash-reporting opt-in dialog. True only for an
-         * existing user (onboarding complete) on the sentry flavor who has neither seen the
-         * prompt nor already opted in. New users make this choice during onboarding.
-         */
-        val shouldShowCrashReportingPrompt: StateFlow<Boolean> =
-            combine(
-                settingsRepository.hasCompletedOnboardingFlow,
-                settingsRepository.hasSeenCrashReportingPromptFlow,
-                settingsRepository.crashReportingConsentFlow,
-            ) { completed, seen, consent ->
-                BuildConfig.CRASH_REPORTING_AVAILABLE && completed && !seen && !consent
-            }.stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5000L),
-                initialValue = false,
-            )
-
-        /** Opt in from the one-time prompt and mark it seen so it never reappears. */
-        fun enableCrashReportingFromPrompt() {
-            setCrashReportingEnabled(true)
-            markCrashReportingPromptSeen()
-        }
-
-        /** Decline the one-time prompt; mark it seen so it never reappears. */
-        fun dismissCrashReportingPrompt() {
-            markCrashReportingPromptSeen()
-        }
-
-        private fun markCrashReportingPromptSeen() {
-            viewModelScope.launch {
-                settingsRepository.markCrashReportingPromptSeen()
             }
         }
 

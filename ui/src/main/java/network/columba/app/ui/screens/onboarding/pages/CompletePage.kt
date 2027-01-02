@@ -87,18 +87,30 @@ fun CompletePage(
         Spacer(modifier = Modifier.weight(1f))
 
         // Success icon
-        Icon(
-            imageVector = Icons.Default.CheckCircle,
-            contentDescription = null,
-            modifier = Modifier.size(80.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
+        val checking = isSaving && verification != null && !verification.configured
+        val needsReview = verification != null && !verification.configured && !checking
+        val connected = verification?.interfaces?.any { it.status == OnboardingConnectionStatus.CONNECTED } == true
+        if (checking) {
+            CircularProgressIndicator(modifier = Modifier.size(80.dp))
+        } else if (!needsReview) {
+            Icon(
+                imageVector = Icons.Default.CheckCircle,
+                contentDescription = null,
+                modifier = Modifier.size(80.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        }
 
         Spacer(modifier = Modifier.height(24.dp))
 
         // Title
         Text(
-            text = stringResource(R.string.onboarding_complete_title),
+            text =
+                when {
+                    checking -> stringResource(R.string.onboarding_connecting)
+                    needsReview -> stringResource(R.string.onboarding_review_connections)
+                    else -> stringResource(R.string.onboarding_complete_title)
+                },
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground,
@@ -178,6 +190,7 @@ fun CompletePage(
         verification?.let {
             VerificationCard(
                 verification = it,
+                checking = checking,
                 showAnnounce = OnboardingInterfaceType.AUTO in selectedInterfaces,
                 onAnnounce = onAnnounce,
             )
@@ -240,7 +253,9 @@ fun CompletePage(
             shape = RoundedCornerShape(12.dp),
             enabled = !isSaving,
         ) {
-            if (isSaving) {
+            if (isSaving && verification != null) {
+                Text(stringResource(if (checking) R.string.onboarding_connecting else R.string.onboarding_finishing))
+            } else if (isSaving) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(24.dp),
                     color = MaterialTheme.colorScheme.onPrimary,
@@ -251,7 +266,7 @@ fun CompletePage(
                     text =
                         when {
                             verification?.configured == true -> stringResource(R.string.onboarding_go_to_chats)
-                            verification != null -> stringResource(R.string.onboarding_check_connections)
+                            verification != null -> stringResource(R.string.onboarding_retry_connection)
                             hasLoRaSelected -> stringResource(R.string.onboarding_complete_configure_lora)
                             else -> stringResource(R.string.onboarding_complete_start_messaging)
                         },
@@ -264,11 +279,13 @@ fun CompletePage(
             TextButton(onClick = onEditConnections, enabled = !isSaving) {
                 Text(stringResource(R.string.onboarding_change_connections))
             }
-            TextButton(onClick = onFinishOnboarding, enabled = !isSaving) {
-                Text(stringResource(R.string.onboarding_continue_offline))
+            if (!checking && !connected) {
+                TextButton(onClick = onFinishOnboarding, enabled = !isSaving) {
+                    Text(stringResource(R.string.onboarding_continue_offline))
+                }
             }
         }
-        if (showRetry && !isSaving) {
+        if (showRetry && !isSaving && !needsReview) {
             TextButton(onClick = onRetryVerification) {
                 Text(stringResource(R.string.onboarding_retry_connection))
             }
@@ -286,6 +303,7 @@ fun CompletePage(
 @Composable
 private fun VerificationCard(
     verification: OnboardingVerificationStatus,
+    checking: Boolean,
     showAnnounce: Boolean,
     onAnnounce: () -> Unit,
 ) {
@@ -317,7 +335,12 @@ private fun VerificationCard(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
                 VerificationRow(
                     label = interfaceStatus.name,
-                    value = connectionStatusText(interfaceStatus.status),
+                    value =
+                        if (checking && interfaceStatus.status != OnboardingConnectionStatus.CONNECTED) {
+                            stringResource(R.string.onboarding_status_waiting)
+                        } else {
+                            connectionStatusText(interfaceStatus.status)
+                        },
                 )
                 interfaceStatus.endpoint?.let {
                     Text(text = it, style = MaterialTheme.typography.bodySmall)
@@ -350,9 +373,15 @@ private fun VerificationCard(
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
             VerificationRow(
                 label = stringResource(R.string.onboarding_offline_messages),
-                value = retrievalStatusText(verification.retrieval),
+                value =
+                    if (checking) {
+                        stringResource(R.string.onboarding_status_waiting)
+                    } else {
+                        retrievalStatusText(verification.retrieval)
+                    },
+                busy = verification.retrieval == OnboardingRetrievalStatus.CHECKING,
             )
-            if (showAnnounce && verification.serviceReady == true) {
+            if (showAnnounce && !checking && verification.serviceReady == true) {
                 Text(
                     text = stringResource(R.string.onboarding_same_network_guidance),
                     style = MaterialTheme.typography.bodyMedium,
@@ -400,6 +429,7 @@ private fun retrievalStatusText(status: OnboardingRetrievalStatus): String =
 private fun VerificationRow(
     label: String,
     value: String,
+    busy: Boolean = false,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
@@ -407,11 +437,14 @@ private fun VerificationRow(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (busy) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+            )
+        }
     }
 }
 

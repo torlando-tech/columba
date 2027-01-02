@@ -194,7 +194,7 @@ data class SettingsState(
     val blockUnknownSenders: Boolean = false,
     val allowCallsFromContactsOnly: Boolean = false,
     val allowVoiceCalls: Boolean = true,
-    val notificationPrivacyLevel: NotificationPrivacyLevel = NotificationPrivacyLevel.DEFAULT,
+    val notificationPrivacyLevel: NotificationPrivacyLevel = NotificationPrivacyLevel.NONE,
     // Incoming message size limit (default 1MB)
     val incomingMessageSizeLimitKb: Int = 1024,
     // Image compression state

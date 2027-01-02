@@ -156,8 +156,8 @@ class ServiceSettingsAccessor(
             enabled = prefs.getBoolean(MessageNotificationBridge.KEY_NOTIFICATIONS_ENABLED, true),
             receivedMessage = prefs.getBoolean(MessageNotificationBridge.KEY_RECEIVED_MESSAGE, true),
             favoriteAllowed = prefs.getBoolean(MessageNotificationBridge.KEY_RECEIVED_MESSAGE_FAVORITE, true),
-            revealPreview = prefs.getBoolean(MessageNotificationBridge.KEY_REVEAL_PREVIEW, true),
-            revealSender = prefs.getBoolean(MessageNotificationBridge.KEY_REVEAL_SENDER, true),
+            revealPreview = prefs.getBoolean(MessageNotificationBridge.KEY_REVEAL_PREVIEW, false),
+            revealSender = prefs.getBoolean(MessageNotificationBridge.KEY_REVEAL_SENDER, false),
         )
     }
 }

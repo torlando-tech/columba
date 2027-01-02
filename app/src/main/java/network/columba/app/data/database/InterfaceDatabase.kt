@@ -88,8 +88,8 @@ abstract class InterfaceDatabase : RoomDatabase() {
                 arrayOf<Any>(
                     "Auto Discovery",
                     "AutoInterface",
-                    // enabled=true
-                    1,
+                    // Onboarding enables only the selected interfaces.
+                    0,
                     """{"group_id":"","discovery_scope":"link","mode":"full"}""",
                     0,
                 ),
@@ -104,8 +104,8 @@ abstract class InterfaceDatabase : RoomDatabase() {
                 arrayOf<Any>(
                     "Bluetooth LE",
                     "AndroidBLE",
-                    // enabled=true
-                    1,
+                    // Onboarding enables only the selected interfaces.
+                    0,
                     """{"device_name":"Reticulum-Android","max_connections":7,"mode":"full"}""",
                     1,
                 ),
@@ -182,7 +182,7 @@ abstract class InterfaceDatabase : RoomDatabase() {
                 InterfaceEntity(
                     name = "Auto Discovery",
                     type = "AutoInterface",
-                    enabled = true,
+                    enabled = false,
                     configJson =
                         """
                         {
@@ -198,7 +198,7 @@ abstract class InterfaceDatabase : RoomDatabase() {
                 InterfaceEntity(
                     name = "Bluetooth LE",
                     type = "AndroidBLE",
-                    enabled = true,
+                    enabled = false,
                     configJson =
                         """
                         {

@@ -34,24 +34,10 @@ enum class OnboardingInterfaceType(
     ),
 }
 
-/**
- * Ordered onboarding pages. [CRASH_REPORTING] is only present in the `sentry` flavor
- * (gated by BuildConfig.CRASH_REPORTING_AVAILABLE when the page list is built).
- */
+/** Both flavors finish setup immediately after choosing connections. */
 enum class OnboardingPage {
     WELCOME,
     IDENTITY,
     CONNECTIVITY,
-    PERMISSIONS,
-    CRASH_REPORTING,
     COMPLETE,
 }
-
-/**
- * Build the ordered list of onboarding pages for the current build flavor. The crash
- * reporting opt-in page is omitted entirely when crash reporting is not available.
- */
-fun onboardingPages(crashReportingAvailable: Boolean): List<OnboardingPage> =
-    OnboardingPage.entries.filter {
-        it != OnboardingPage.CRASH_REPORTING || crashReportingAvailable
-    }

@@ -31,6 +31,10 @@ data class PendingNotificationMessage(
 
 @Dao
 interface MessageDao {
+    /** First use is a persisted outbound message, independent of route or delivery status. */
+    @Query("SELECT EXISTS(SELECT 1 FROM messages WHERE identityHash = :identityHash AND isFromMe = 1)")
+    fun observeHasOutboundMessage(identityHash: String): Flow<Boolean>
+
     @Query(
         """
         SELECT * FROM messages

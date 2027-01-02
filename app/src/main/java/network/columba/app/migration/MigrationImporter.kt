@@ -277,6 +277,13 @@ class MigrationImporter
                     onProgress(0.93f)
 
                     importSettings(bundle.settings, txResult.themeIdMap)
+                    try {
+                        bundle.identities.backedUpHashes().filter { it in importedIdentityHashes }.forEach {
+                            settingsRepository.markBackupHandled(it)
+                        }
+                    } catch (error: java.io.IOException) {
+                        Log.w(TAG, "Could not persist restored identity reminder state", error)
+                    }
                     onProgress(0.95f)
 
                     // Restore relay settings after both the DB transaction and settings import

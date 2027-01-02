@@ -38,7 +38,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,12 +53,15 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.PermissionChecker
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.withResumed
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import network.columba.app.ui.R
 import network.columba.app.ui.components.BackgroundLocationPermissionBottomSheet
 import network.columba.app.ui.components.LocationPermissionBottomSheet
+import network.columba.app.ui.components.NotificationPrivacyChooser
 import network.columba.app.ui.components.ServiceRestartBanner
 import network.columba.app.ui.components.findActivity
 import network.columba.app.ui.components.openAppSettings
@@ -132,7 +134,7 @@ fun SettingsScreen(
     onCanAuthenticateWithCredential: () -> Boolean,
     onSetBlockUnknownSenders: (Boolean) -> Unit,
     onSetAllowCallsFromContactsOnly: (Boolean) -> Unit,
-    onSetNotificationPrivacyLevel: (NotificationPrivacyLevel) -> Unit,
+    onSetNotificationPrivacyLevel: (NotificationPrivacyLevel) -> Deferred<Boolean>,
     onSetAppLockEnabled: (Boolean) -> Unit,
     onSetAppLockRelockInterval: (Int) -> Unit,
     onSetNotificationsEnabled: (Boolean) -> Unit,
@@ -245,6 +247,7 @@ fun SettingsScreen(
         ) { granted ->
             hasNotificationPermission = granted
             notificationPermissionRequested = true
+            onMarkNotificationPermissionRequested()
             if (granted) {
                 // Persist enabled=true only once the permission is actually held.
                 onSetNotificationsEnabled(true)
@@ -252,12 +255,62 @@ fun SettingsScreen(
                 // Never leave enabled=true persisted without the permission, and record
                 // the refusal so a later tap on the card's warning routes to system
                 // settings instead of a dialog Android will no longer show.
-                onMarkNotificationPermissionRequested()
                 if (state.notificationsEnabled) {
                     onSetNotificationsEnabled(false)
                 }
             }
         }
+    var showAlertDisclosure by remember { mutableStateOf(false) }
+    if (showAlertDisclosure) {
+        var choice by remember { mutableStateOf(state.notificationPrivacyLevel) }
+        var pending by remember { mutableStateOf<Deferred<Boolean>?>(null) }
+        var failed by remember { mutableStateOf(false) }
+
+        // Closing the dialog drops the permission request. The ViewModel still finishes the save.
+        LaunchedEffect(pending) {
+            val save = pending ?: return@LaunchedEffect
+            if (save.await()) {
+                lifecycleOwner.lifecycle.withResumed {
+                    if (showAlertDisclosure) {
+                        showAlertDisclosure = false
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+            } else {
+                pending = null
+                failed = true
+            }
+        }
+        network.columba.app.ui.components.ScrollableAlertDialog(
+            onDismissRequest = { showAlertDisclosure = false },
+            title = { Text(stringResource(R.string.message_privacy_title)) },
+            text = {
+                Text(stringResource(R.string.chat_alerts_body))
+                NotificationPrivacyChooser(
+                    selected = choice,
+                    onSelect = { choice = it },
+                    enabled = pending == null,
+                )
+                if (failed) Text(stringResource(R.string.chat_alerts_failed), color = MaterialTheme.colorScheme.error)
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    enabled = pending == null,
+                    onClick = {
+                        if (pending == null) {
+                            failed = false
+                            pending = onSetNotificationPrivacyLevel(choice)
+                        }
+                    },
+                ) { Text(stringResource(R.string.chat_alerts_confirm)) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showAlertDisclosure = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
     val notificationPermissionDeniedForever =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             !hasNotificationPermission &&
@@ -475,7 +528,9 @@ fun SettingsScreen(
                     blockedPeerCount = blockedPeerCount,
                     onNavigateToBlockedUsers = onNavigateToBlockedUsers,
                     notificationPrivacyLevel = state.notificationPrivacyLevel,
-                    onNotificationPrivacyLevelChange = { onSetNotificationPrivacyLevel(it) },
+                    onNotificationPrivacyLevelChange = { level ->
+                        onSetNotificationPrivacyLevel(level)
+                    },
                     appLockEnabled = appLockEnabled,
                     onAppLockToggle = { enable ->
                         if (!enable) {
@@ -515,7 +570,7 @@ fun SettingsScreen(
                                 // the only remaining way to grant it.
                                 openAppSettings(context)
                             } else {
-                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                showAlertDisclosure = true
                             }
                         } else {
                             onSetNotificationsEnabled(enabled)
@@ -527,11 +582,13 @@ fun SettingsScreen(
                         if (notificationPermissionDeniedForever) {
                             openAppSettings(context)
                         } else {
-                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            showAlertDisclosure = true
                         }
                     },
                     privacyLevel = state.notificationPrivacyLevel,
-                    onPrivacyLevelChange = onSetNotificationPrivacyLevel,
+                    onPrivacyLevelChange = { level ->
+                        onSetNotificationPrivacyLevel(level)
+                    },
                     receivedMessage = state.notificationReceivedMessage,
                     onReceivedMessageToggle = onSetNotificationReceivedMessage,
                     receivedMessageFavorite = state.notificationReceivedMessageFavorite,

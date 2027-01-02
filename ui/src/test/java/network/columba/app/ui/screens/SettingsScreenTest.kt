@@ -118,6 +118,9 @@ class SettingsScreenTest {
         harness.show()
 
         tapNotificationsMasterSwitch()
+        assertNull(harness.permissionLaunches.launchedInput)
+        composeRule.onNodeWithText("Continue").performClick()
+        composeRule.waitForIdle()
 
         assertEquals(
             "enabling notifications must route through the POST_NOTIFICATIONS request (TOR-31)",

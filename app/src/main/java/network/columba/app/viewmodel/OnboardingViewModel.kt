@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +42,8 @@ import network.columba.app.rns.api.model.PropagationState
 import network.columba.app.rns.api.model.toJsonString
 import network.columba.app.service.InterfaceConfigManager
 import network.columba.app.service.PropagationFailureReason
+import network.columba.app.service.PropagationNodeManager
+import network.columba.app.service.SyncResult
 import network.columba.app.ui.screens.onboarding.ConnectionPrompt
 import network.columba.app.ui.screens.onboarding.OnboardingConnectionStatus
 import network.columba.app.ui.screens.onboarding.OnboardingInterfaceStatus
@@ -48,7 +51,6 @@ import network.columba.app.ui.screens.onboarding.OnboardingInterfaceType
 import network.columba.app.ui.screens.onboarding.OnboardingRetrievalStatus
 import network.columba.app.ui.screens.onboarding.OnboardingState
 import network.columba.app.util.BatteryOptimizationManager
-import network.columba.app.util.CrashReportManager
 import network.columba.app.util.getBlePermissions
 import org.json.JSONArray
 import javax.inject.Inject
@@ -68,14 +70,21 @@ class OnboardingViewModel
         private val identityRepository: IdentityRepository,
         private val interfaceRepository: InterfaceRepository,
         private val interfaceConfigManager: InterfaceConfigManager,
-        private val crashReportManager: CrashReportManager,
         private val notificationHelper: NotificationHelper,
         private val transportAdmin: RnsTransportAdmin,
         private val rnsCore: RnsCore,
         private val rnsLxmf: RnsLxmf,
         private val savedStateHandle: SavedStateHandle,
+        private val propagationNodes: PropagationNodeManager,
     ) : ViewModel() {
         companion object {
+            private val onboardingTypes =
+                mapOf(
+                    OnboardingInterfaceType.AUTO to "AutoInterface",
+                    OnboardingInterfaceType.BLE to "AndroidBLE",
+                    OnboardingInterfaceType.TCP to "TCPClient",
+                )
+
             private const val TAG = "OnboardingViewModel"
             const val DEFAULT_DISPLAY_NAME = "Anonymous Peer"
 
@@ -90,12 +99,28 @@ class OnboardingViewModel
             private const val STATE_PENDING = "onboarding_verification_pending"
             private const val STATE_CONFIGURED = "onboarding_verification_configured"
             private const val STATE_NOTIFICATION_PRIVACY = "onboarding_notification_privacy"
-            private const val STATE_CRASH_REPORTING = "onboarding_crash_reporting"
             private const val STATE_ATTEMPTED_HOSTS = "onboarding_tcp_attempted_hosts"
             private const val STATE_CREATED_TCP_ID = "onboarding_created_tcp_id"
             private const val STATE_CREATED_TCP_CONFIG = "onboarding_created_tcp_config"
             private const val STATE_OFFLINE_TCP_APPLY_PENDING = "onboarding_offline_tcp_apply_pending"
         }
+
+        // Keep the preview and the actual connection identical across rotation and process death.
+        private val communityServers by lazy {
+            val key = "onboarding_server_order"
+            val hosts =
+                savedStateHandle.get<List<String>>(key)
+                    ?: TcpCommunityServers.servers
+                        .shuffled()
+                        .map { it.host }
+                        .also { savedStateHandle[key] = it }
+            val servers = TcpCommunityServers.servers.associateBy { it.host }
+            hosts.mapNotNull(servers::get)
+        }
+
+        private fun proposedEndpoint(tcp: InterfaceConfig.TCPClient?): String? =
+            tcp?.let { "${it.targetHost}:${it.targetPort}" }
+                ?: nextCommunityServer()?.let { "${it.host}:${it.port}" }
 
         /**
          * Record that a community TCP server was attempted, so a failed first
@@ -115,7 +140,7 @@ class OnboardingViewModel
         fun nextCommunityServer(): TcpCommunityServer? {
             val attempted = _state.value.tcpAttemptedHosts
             if (attempted.size >= MAX_TCP_SERVER_ATTEMPTS) return null
-            return TcpCommunityServers.servers.firstOrNull { it.host !in attempted }
+            return communityServers.firstOrNull { it.host !in attempted }
         }
 
         private val _state = MutableStateFlow(OnboardingState())
@@ -125,7 +150,7 @@ class OnboardingViewModel
         private var onboardingCreatedTcpId: Long? = savedStateHandle.get<Long>(STATE_CREATED_TCP_ID)
         private var onboardingCreatedTcpConfig: String? =
             savedStateHandle.get<String>(STATE_CREATED_TCP_CONFIG)
-        private var offlineTcpApplyPending: Boolean =
+        private var offlineApplyPending: Boolean =
             savedStateHandle.get<Boolean>(STATE_OFFLINE_TCP_APPLY_PENDING) ?: false
 
         /**
@@ -155,12 +180,8 @@ class OnboardingViewModel
          */
         private var blePermissionsEverGranted = false
 
-        /**
-         * False when the stored message privacy level could not be read, so onboarding
-         * exits must not overwrite it with the in-memory default (which reveals text).
-         * Set by a successful read or by an explicit user selection.
-         */
-        private var privacyLevelLoaded = false
+        // Only replay an explicit choice restored from an older setup session.
+        private var hasPendingPrivacyChoice = false
 
         init {
             restoreProgress()
@@ -180,9 +201,6 @@ class OnboardingViewModel
                     currentPage = savedStateHandle.get<Int>(STATE_PAGE) ?: _state.value.currentPage,
                     displayName = savedStateHandle.get<String>(STATE_NAME) ?: _state.value.displayName,
                     notificationPrivacyLevel = savedPrivacy ?: _state.value.notificationPrivacyLevel,
-                    crashReportingEnabled =
-                        savedStateHandle.get<Boolean>(STATE_CRASH_REPORTING)
-                            ?: _state.value.crashReportingEnabled,
                     verificationPending = savedStateHandle.get<Boolean>(STATE_PENDING) ?: false,
                     verification =
                         _state.value.verification.copy(
@@ -194,11 +212,11 @@ class OnboardingViewModel
         }
 
         private fun savedNotificationPrivacy(): NotificationPrivacyLevel? =
-            savedStateHandle.get<String>(STATE_NOTIFICATION_PRIVACY)
+            savedStateHandle
+                .get<String>(STATE_NOTIFICATION_PRIVACY)
                 ?.let { onboardingValueOrNull { NotificationPrivacyLevel.valueOf(it) } }
 
-        private fun savedVerificationConfigured(): Boolean? =
-            savedStateHandle.get<Boolean>(STATE_CONFIGURED)
+        private fun savedVerificationConfigured(): Boolean? = savedStateHandle.get<Boolean>(STATE_CONFIGURED)
 
         private fun persistProgress() {
             val state = _state.value
@@ -227,6 +245,88 @@ class OnboardingViewModel
                 null
             }
 
+        private var retrievalCheck: Job? = null
+
+        private fun showRetrieval(status: OnboardingRetrievalStatus) {
+            _state.value = _state.value.copy(verification = _state.value.verification.copy(retrieval = status))
+        }
+
+        // Use the normal single-flight retrieval policy. A fresh installation may need to
+        // hear its first relay announce before the scheduled discovery worker can sync.
+        private fun checkOfflineMessages() {
+            retrievalCheck?.cancel()
+            if (_state.value.selectedInterfaces.isEmpty()) {
+                showRetrieval(OnboardingRetrievalStatus.UNKNOWN)
+                return
+            }
+            retrievalCheck =
+                viewModelScope.launch {
+                    try {
+                        if (!settingsRepository.getAutoRetrieveEnabled()) {
+                            if (_state.value.verification.retrieval == OnboardingRetrievalStatus.CHECKING) {
+                                showRetrieval(OnboardingRetrievalStatus.UNKNOWN)
+                            }
+                            return@launch
+                        }
+                        showRetrieval(OnboardingRetrievalStatus.CHECKING)
+                        val success = withTimeoutOrNull(60_000L) { awaitOfflineMessages() }
+                        if (success == true) {
+                            showRetrieval(OnboardingRetrievalStatus.VERIFIED)
+                        } else if (_state.value.verification.retrieval == OnboardingRetrievalStatus.CHECKING) {
+                            showRetrieval(OnboardingRetrievalStatus.UNAVAILABLE)
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Could not check offline messages", e)
+                        showRetrieval(OnboardingRetrievalStatus.UNAVAILABLE)
+                    }
+                }
+        }
+
+        private suspend fun awaitOfflineMessages(): Boolean {
+            rnsCore.networkStatus.first { it == NetworkStatus.READY }
+            val identity = identityRepository.getActiveIdentitySync()?.identityHash ?: return false
+            val updates = propagationNodes.syncAttemptUpdates
+            val previous =
+                updates.value
+                    ?.takeIf { it.result != null }
+                    ?.attempt
+                    ?.id
+            if (!settingsRepository.getAutoRetrieveEnabled()) return false
+            propagationNodes.syncWithPropagationNode()
+            val update =
+                updates.first {
+                    it != null &&
+                        it.attempt.identity == identity &&
+                        it.attempt.id != previous &&
+                        it.result != null &&
+                        it.result != SyncResult.NoRelay
+                }
+            return update?.result is SyncResult.Success
+        }
+
+        private fun observeRetrievalEvidence() {
+            viewModelScope.launch {
+                onboardingValueOrNull { rnsLxmf.propagationStateFlow }?.collect { propagation ->
+                    // During verification the manager supplies identity-scoped, final results.
+                    if (retrievalCheck?.isActive == true) return@collect
+                    val retrieval =
+                        when {
+                            PropagationFailureReason.isUnreachable(propagation) ||
+                                propagation.stateName.contains("fail", ignoreCase = true) ->
+                                OnboardingRetrievalStatus.UNAVAILABLE
+                            propagation.state == PropagationState.STATE_COMPLETE ->
+                                OnboardingRetrievalStatus.VERIFIED
+                            propagation.state == PropagationState.STATE_IDLE ->
+                                return@collect
+                            else -> OnboardingRetrievalStatus.CHECKING
+                        }
+                    showRetrieval(retrieval)
+                }
+            }
+        }
+
         private fun observeConnectionEvidence() {
             viewModelScope.launch {
                 onboardingValueOrNull { rnsCore.networkStatus }?.collect { status ->
@@ -239,23 +339,7 @@ class OnboardingViewModel
                     }
                 }
             }
-            viewModelScope.launch {
-                onboardingValueOrNull { rnsLxmf.propagationStateFlow }?.collect { propagation ->
-                    val retrieval =
-                        when {
-                            PropagationFailureReason.isUnreachable(propagation) ||
-                                propagation.stateName.contains("fail", ignoreCase = true) ->
-                                OnboardingRetrievalStatus.UNAVAILABLE
-                            propagation.state == PropagationState.STATE_COMPLETE ->
-                                OnboardingRetrievalStatus.VERIFIED
-                            propagation.state == PropagationState.STATE_IDLE ->
-                                OnboardingRetrievalStatus.UNKNOWN
-                            else -> OnboardingRetrievalStatus.CHECKING
-                        }
-                    _state.value =
-                        _state.value.copy(verification = _state.value.verification.copy(retrieval = retrieval))
-                }
-            }
+            observeRetrievalEvidence()
             viewModelScope.launch {
                 onboardingValueOrNull { transportAdmin.rnodeAvailableFlow }?.collect { available ->
                     _state.value =
@@ -427,6 +511,7 @@ class OnboardingViewModel
                                 ?.toSet()
                                 ?: if (pending) {
                                     entities
+                                        .filter { it.enabled }
                                         .mapNotNull { entity ->
                                             when (entity.type) {
                                                 "AutoInterface" -> OnboardingInterfaceType.AUTO
@@ -446,19 +531,11 @@ class OnboardingViewModel
                                 onboardingValueOrNull { interfaceRepository.entityToConfig(entity) }
                                     as? InterfaceConfig.TCPClient
                             }
-                        val proposedEndpoint =
-                            tcp?.let { "${it.targetHost}:${it.targetPort}" }
-                                ?: _state.value.tcpEndpoint
-                                ?: if (OnboardingInterfaceType.TCP in selected) {
-                                    TcpCommunityServers.servers.firstOrNull()?.let { "${it.host}:${it.port}" }
-                                } else {
-                                    null
-                                }
                         _state.value =
                             _state.value.copy(
                                 displayName = savedStateHandle.get<String>(STATE_NAME) ?: _state.value.displayName,
                                 selectedInterfaces = selected,
-                                tcpEndpoint = proposedEndpoint,
+                                tcpEndpoint = proposedEndpoint(tcp),
                                 tcpInterfaceId = tcpEntity?.id,
                                 isSaving = false,
                                 connectionPrompt = null,
@@ -481,7 +558,7 @@ class OnboardingViewModel
                             hasCompletedOnboarding = hasCompleted,
                             notificationPrivacyLevel = savedPrivacy ?: privacyLevel,
                         )
-                    privacyLevelLoaded = savedPrivacy != null || privacyLevelLoaded
+                    hasPendingPrivacyChoice = savedPrivacy != null || hasPendingPrivacyChoice
                     persistProgress()
                     Log.d(TAG, "Onboarding status checked: hasCompleted=$hasCompleted, privacyLevel=${privacyLevel.name}")
                 } catch (e: Exception) {
@@ -506,22 +583,13 @@ class OnboardingViewModel
         }
 
         /**
-         * Update the anonymous crash reporting opt-in choice. Persisted when onboarding
-         * completes (see [completeOnboarding]).
-         */
-        fun setCrashReportingEnabled(enabled: Boolean) {
-            savedStateHandle[STATE_CRASH_REPORTING] = enabled
-            _state.value = _state.value.copy(crashReportingEnabled = enabled)
-        }
-
-        /**
          * Update the message privacy choice. Persisted when onboarding completes
          * (see [completeOnboarding]).
          */
         fun setNotificationPrivacyLevel(level: NotificationPrivacyLevel) {
             savedStateHandle[STATE_NOTIFICATION_PRIVACY] = level.name
             _state.value = _state.value.copy(notificationPrivacyLevel = level)
-            privacyLevelLoaded = true
+            hasPendingPrivacyChoice = true
         }
 
         /**
@@ -546,6 +614,7 @@ class OnboardingViewModel
         /** Return to connection choices without losing the saved verification attempt. */
         fun editConnections() {
             if (_state.value.isSaving) return
+            retrievalCheck?.cancel()
             submitted = false
             updateProgress {
                 it.copy(
@@ -559,6 +628,7 @@ class OnboardingViewModel
         /** Retry an interrupted or unconfirmed setup explicitly; never on recreation. */
         fun retryConnectionVerification() {
             if (_state.value.isSaving) return
+            retrievalCheck?.cancel()
             submitted = false
             updateProgress {
                 it.copy(
@@ -596,7 +666,7 @@ class OnboardingViewModel
                 try {
                     persistDisplayName()
                     persistPrivacyChoices()
-                    disableUnselectedTcpInterfaces()
+                    disableUnselectedInterfaces()
                     if (!_state.value.hasCompletedOnboarding) {
                         settingsRepository.markOnboardingCompleted()
                     }
@@ -620,18 +690,6 @@ class OnboardingViewModel
                     }
                 }
             }
-        }
-
-        /**
-         * Handle notification permission result.
-         */
-        fun onNotificationPermissionResult(granted: Boolean) {
-            _state.value =
-                _state.value.copy(
-                    notificationsEnabled = granted,
-                    notificationsGranted = granted,
-                )
-            Log.d(TAG, "Notification permission result: granted=$granted")
         }
 
         /**
@@ -759,7 +817,7 @@ class OnboardingViewModel
                         }
                     _state.value =
                         _state.value.copy(
-                            tcpEndpoint = tcp?.let { "${it.targetHost}:${it.targetPort}" },
+                            tcpEndpoint = proposedEndpoint(tcp),
                             tcpInterfaceId = tcpEntity?.id,
                         )
                     refreshInterfaceStatuses()
@@ -793,43 +851,39 @@ class OnboardingViewModel
             return hasWarnings
         }
 
-        private suspend fun disableUnselectedTcpInterfaces() {
-            if (OnboardingInterfaceType.TCP in _state.value.selectedInterfaces) return
-            val enabledTcp =
+        private suspend fun disableUnselectedInterfaces() {
+            val selected = _state.value.selectedInterfaces
+            val unchecked = onboardingTypes.filterKeys { it !in selected }.values
+            val enabledUnchecked =
                 interfaceRepository.allInterfaceEntities
                     .first()
-                    .filter { it.type == "TCPClient" && it.enabled }
-            if (enabledTcp.isEmpty() && !offlineTcpApplyPending) return
+                    .filter { it.type in unchecked && it.enabled }
+            if (enabledUnchecked.isEmpty() && !offlineApplyPending) return
             // A read-only shared client can still exit offline without changing its interfaces.
-            if (_state.value.interfacesReadOnly && !offlineTcpApplyPending) return
+            if (_state.value.interfacesReadOnly && !offlineApplyPending) return
             if (!interfacesWritable) {
-                error("Cannot disable TCP without confirmed interface write access")
+                error("Cannot disable interfaces without confirmed interface write access")
             }
-            if (enabledTcp.isNotEmpty()) {
+            if (enabledUnchecked.isNotEmpty()) {
                 // Keep the apply pending across failures and recreation. The rows may already be
                 // disabled when the service restart fails, so the next attempt must not skip it.
-                setOfflineTcpApplyPending(true)
-                enabledTcp.forEach { interfaceRepository.toggleInterfaceEnabled(it.id, false) }
+                setOfflineApplyPending(true)
+                enabledUnchecked.forEach { interfaceRepository.toggleInterfaceEnabled(it.id, false) }
             }
             // Apply the persisted disablement to the live backend as well as the database.
             val applied = interfaceConfigManager.applyForOnboarding()
             if (applied.isFailure) {
                 error("Failed to apply offline interface changes: ${applied.exceptionOrNull()}")
             }
-            setOfflineTcpApplyPending(false)
+            setOfflineApplyPending(false)
         }
 
         private suspend fun persistPrivacyChoices() {
             // Skip the write when the stored level never loaded: the default in state
             // would silently re-enable message previews the user had turned off.
-            if (privacyLevelLoaded) {
+            if (hasPendingPrivacyChoice) {
                 notificationHelper.setMessagePrivacyLevel(_state.value.notificationPrivacyLevel)
             }
-            val crashReportingEnabled = _state.value.crashReportingEnabled
-            crashReportManager.updateCrashReportingConsent(crashReportingEnabled) { granted ->
-                settingsRepository.setCrashReportingConsent(granted)
-            }
-            settingsRepository.markCrashReportingPromptSeen()
         }
 
         /**
@@ -889,6 +943,7 @@ class OnboardingViewModel
                             verification = it.verification.copy(configured = true),
                         )
                     }
+                    checkOfflineMessages()
                     onComplete()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -927,9 +982,9 @@ class OnboardingViewModel
         private val interfacesWritable: Boolean
             get() = _state.value.sharedInstanceOwnershipResolved && !_state.value.interfacesReadOnly
 
-        private fun setOfflineTcpApplyPending(pending: Boolean) {
-            if (offlineTcpApplyPending == pending) return
-            offlineTcpApplyPending = pending
+        private fun setOfflineApplyPending(pending: Boolean) {
+            if (offlineApplyPending == pending) return
+            offlineApplyPending = pending
             savedStateHandle[STATE_OFFLINE_TCP_APPLY_PENDING] = pending
         }
 
@@ -946,9 +1001,9 @@ class OnboardingViewModel
             var tcp = setup.tcp
             repeat(MAX_TCP_SERVER_ATTEMPTS) {
                 val endpoint = tcp?.let { config -> "${config.targetHost}:${config.targetPort}" }
-                _state.value = _state.value.copy(checkingEndpoint = endpoint)
+                _state.value = _state.value.copy(checkingEndpoint = endpoint, tcpEndpoint = endpoint ?: _state.value.tcpEndpoint)
                 val applied = interfaceConfigManager.applyForOnboarding()
-                if (applied.isSuccess) setOfflineTcpApplyPending(false)
+                if (applied.isSuccess) setOfflineApplyPending(false)
                 if (applied.isFailure || hasWarnings) {
                     // A restart or snapshot failure says nothing about the remote endpoint.
                     choices.ask(ConnectionPrompt(null))
@@ -1002,15 +1057,7 @@ class OnboardingViewModel
                 }
             if (!canModifyInterfaces) createdTcpId = null
 
-            val typeMapping =
-                mapOf(
-                    OnboardingInterfaceType.AUTO to "AutoInterface",
-                    OnboardingInterfaceType.BLE to "AndroidBLE",
-                    OnboardingInterfaceType.TCP to "TCPClient",
-                    OnboardingInterfaceType.RNODE to "RNode",
-                )
-
-            for ((onboardingType, dbType) in typeMapping) {
+            for ((onboardingType, dbType) in onboardingTypes) {
                 val isSelected = selectedInterfaces.contains(onboardingType)
                 val existingEntity = existingEntities.find { it.type == dbType }
 
@@ -1025,31 +1072,24 @@ class OnboardingViewModel
                 }
 
                 when {
-                    onboardingType == OnboardingInterfaceType.RNODE -> {
-                        Log.d(TAG, "RNode requires wizard setup, skipping")
-                    }
-
                     // Interface exists - update enabled state based on selection
-                    onboardingType == OnboardingInterfaceType.TCP && !isSelected -> {
-                        // The apply loads every enabled client. Keep addresses for later opt-in.
-                        val disabledTcp = existingEntities.filter { it.type == dbType && it.enabled }
-                        if (disabledTcp.isNotEmpty()) setOfflineTcpApplyPending(true)
-                        disabledTcp.forEach {
+                    !isSelected -> {
+                        // The apply loads every enabled row. Preserve settings for later opt-in.
+                        val disabled = existingEntities.filter { it.type == dbType && it.enabled }
+                        if (disabled.isNotEmpty()) setOfflineApplyPending(true)
+                        disabled.forEach {
                             interfaceRepository.toggleInterfaceEnabled(it.id, false)
                         }
-                        createdTcpId = null
-                        onboardingCreatedTcpId = null
-                        onboardingCreatedTcpConfig = null
+                        if (onboardingType == OnboardingInterfaceType.TCP) createdTcpId = null
                     }
                     existingEntity != null -> {
                         if (onboardingType == OnboardingInterfaceType.TCP) {
                             tcp = interfaceRepository.entityToConfig(existingEntity) as InterfaceConfig.TCPClient
                         }
-                        interfaceRepository.toggleInterfaceEnabled(existingEntity.id, isSelected)
-                        Log.d(TAG, "$dbType ${if (isSelected) "enabled" else "disabled"}")
+                        interfaceRepository.toggleInterfaceEnabled(existingEntity.id, true)
                     }
 
-                    isSelected -> {
+                    else -> {
                         val config = onboardingType.defaultConfig { nextCommunityServer() } ?: continue
                         val id = interfaceRepository.insertForOnboarding(config)
                         if (id == null) {
@@ -1063,8 +1103,6 @@ class OnboardingViewModel
                             recordTcpServerAttempt(config.targetHost)
                         }
                     }
-
-                    else -> Log.d(TAG, "$dbType not selected and doesn't exist, skipping")
                 }
             }
             if (createdTcpId == null) {
@@ -1107,7 +1145,10 @@ class OnboardingViewModel
                     if (canModifyInterfaces) {
                         val existingInterfaces = interfaceRepository.allInterfaces.first()
                         val hasAutoInterface = existingInterfaces.any { it is InterfaceConfig.AutoInterface }
-                        if (!hasAutoInterface) {
+                        val auto = interfaceRepository.allInterfaceEntities.first().firstOrNull { it.type == "AutoInterface" }
+                        if (auto != null && !auto.enabled) {
+                            interfaceRepository.toggleInterfaceEnabled(auto.id, true)
+                        } else if (!hasAutoInterface && auto == null) {
                             interfaceRepository.insertInterface(
                                 InterfaceConfig.AutoInterface(
                                     name = "Local WiFi",
@@ -1118,13 +1159,7 @@ class OnboardingViewModel
                         }
                     }
 
-                    // Persist the message privacy choice. Skip is a reachable exit from the
-                    // Permissions page, so the choice made there must not be discarded. Only
-                    // write when the level is known: a failed read must not overwrite the
-                    // stored choice with the revealing default.
-                    if (privacyLevelLoaded) {
-                        notificationHelper.setMessagePrivacyLevel(_state.value.notificationPrivacyLevel)
-                    }
+                    persistPrivacyChoices()
 
                     // Mark onboarding as completed
                     settingsRepository.markOnboardingCompleted()
